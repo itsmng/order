@@ -374,27 +374,27 @@ class PluginOrderReception extends CommonDBChild {
          echo "<div class='center' id='reception$rand' style='display:none'>";
 
          $query = "SELECT items.`id` AS IDD,
-                             ref.`id` AS id,
-                             ref.`templates_id`,
+                             reference.`id` AS id,
+                             reference.`templates_id`,
                              items.`states_id`,
                              items.`comment`,
                              items.`plugin_order_deliverystates_id`,
                              items.`delivery_date`,
                              items.`delivery_number`,
-                             ref.`name`,
-                             ref.`itemtype`,
+                             reference.`name`,
+                             reference.`itemtype`,
                              items.`items_id`
                     FROM `glpi_plugin_order_orders_items` as items,
-                         `".$table."` as ref
+                         `".$table."` as reference
                     WHERE items.`plugin_order_orders_id` = '$orders_id'
                     AND items.`plugin_order_references_id` = '" . $references_id . "'
-                    AND items.`plugin_order_references_id` = ref.`id`
+                    AND items.`plugin_order_references_id` = reference.`id`
                     AND items.`discount` LIKE '" . $discount . "'
                     AND items.`price_taxfree` LIKE '" . $price_taxfree . "' ";
          if ($typeRef == 'SoftwareLicense') {
-            $query.=" GROUP BY ref.`name` ";
+            $query.=" GROUP BY reference.`name` ";
          }
-         $query.=" ORDER BY ref.`name` ";
+         $query.=" ORDER BY reference.`name` ";
          $result = $DB->query($query);
          $num    = $DB->numrows($result);
 

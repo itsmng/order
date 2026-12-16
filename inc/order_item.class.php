@@ -627,45 +627,45 @@ class PluginOrderOrder_Item extends CommonDBRelation {
       $table = self::getTable();
       if ($tableRef == 'glpi_plugin_order_references') {
          $query = "SELECT item.`id` AS IDD,
-                          ref.`id`,
-                          ref.`itemtype`,
+                          reference.`id`,
+                          reference.`itemtype`,
                           othertype.`name` as othertypename,
-                          ref.`types_id`,
-                          ref.`models_id`,
-                          ref.`manufacturers_id`,
-                          ref.`name`,
+                          reference.`types_id`,
+                          reference.`models_id`,
+                          reference.`manufacturers_id`,
+                          reference.`name`,
                           item.`price_taxfree`, item.`price_ati`,
                           item.`price_discounted`,
                           item.`discount`,
                           item.`plugin_order_ordertaxes_id`,
                           item.`plugin_order_analyticnatures_id`
                   FROM $table item
-                  LEFT JOIN `glpi_plugin_order_references` ref
-                     ON item.`plugin_order_references_id` = ref.`id`
+                  LEFT JOIN `glpi_plugin_order_references` reference
+                     ON item.`plugin_order_references_id` = reference.`id`
                   LEFT JOIN `glpi_plugin_order_othertypes` othertype
-                     ON ref.`itemtype` = 'PluginOrderOther' AND ref.`types_id` = `othertype`.`id`
+                     ON reference.`itemtype` = 'PluginOrderOther' AND reference.`types_id` = `othertype`.`id`
                   WHERE item.`plugin_order_orders_id` = '$ID'
                    AND item.`itemtype` NOT LIKE 'PluginOrderReferenceFree'
-                  GROUP BY ref.`id`, item.`price_taxfree`, item.`discount`
-                  ORDER BY ref.`name` ";
+                  GROUP BY reference.`id`, item.`price_taxfree`, item.`discount`
+                  ORDER BY reference.`name` ";
          return $DB->query($query);
       } else {
          $query = "SELECT item.`id` AS IDD,
-                       ref.`id`,
-                       ref.`itemtype`,
-                       ref.`manufacturers_id`,
-                       ref.`name`,
+                       reference.`id`,
+                       reference.`itemtype`,
+                       reference.`manufacturers_id`,
+                       reference.`name`,
                        item.`price_taxfree`, item.`price_ati`,
                        item.`price_discounted`,
                        item.`discount`,
                        item.`plugin_order_ordertaxes_id`,
                        item.`plugin_order_analyticnatures_id`
-               FROM $table item, `" . $tableRef . "` ref
-               WHERE item.`plugin_order_references_id` = ref.`id`
+               FROM $table item, `" . $tableRef . "` reference
+               WHERE item.`plugin_order_references_id` = reference.`id`
                AND item.`plugin_order_orders_id` = '$ID'
                AND item.`itemtype` LIKE 'PluginOrderReferenceFree'
-               GROUP BY ref.`id`, item.`price_taxfree`, item.`discount`
-               ORDER BY ref.`name` ";
+               GROUP BY reference.`id`, item.`price_taxfree`, item.`discount`
+               ORDER BY reference.`name` ";
          return $DB->query($query);
       }
    }
@@ -677,35 +677,35 @@ class PluginOrderOrder_Item extends CommonDBRelation {
       $table = self::getTable();
       if ($tabRef == 'glpi_plugin_order_references') {
          $query = "SELECT item.`id` AS IDD,
-                       ref.`id`,
-                       ref.`itemtype`,
-                       ref.`types_id`,
-                       ref.`models_id`,
-                       ref.`manufacturers_id`,
-                       ref.`name`,
+                       reference.`id`,
+                       reference.`itemtype`,
+                       reference.`types_id`,
+                       reference.`models_id`,
+                       reference.`manufacturers_id`,
+                       reference.`name`,
                        item.`plugin_order_bills_id`,
                        item.`plugin_order_billstates_id`
-                FROM `$table` item, `glpi_plugin_order_references` ref
-                WHERE item.`plugin_order_references_id` = `ref`.`id`
+                FROM `$table` item, `glpi_plugin_order_references` reference
+                WHERE item.`plugin_order_references_id` = `reference`.`id`
                 AND item.`plugin_order_orders_id` = '$orders_id'
-                AND `ref`.`id` = '$references_id'
+                AND `reference`.`id` = '$references_id'
                 AND item.`itemtype` NOT LIKE 'PluginOrderReferenceFree'
-                ORDER BY `ref`.`name` ";
+                ORDER BY `reference`.`name` ";
          return $DB->query($query);
       } else {
          $query = "SELECT item.`id` AS IDD,
-                       ref.`id`,
-                       ref.`itemtype`,
-                       ref.`manufacturers_id`,
-                       ref.`name`,
+                       reference.`id`,
+                       reference.`itemtype`,
+                       reference.`manufacturers_id`,
+                       reference.`name`,
                        item.`plugin_order_bills_id`,
                        item.`plugin_order_billstates_id`
-                FROM `$table` item, `".$tabRef."` ref
-                WHERE item.`plugin_order_references_id` = `ref`.`id`
+                FROM `$table` item, `".$tabRef."` reference
+                WHERE item.`plugin_order_references_id` = `reference`.`id`
                 AND item.`plugin_order_orders_id` = '$orders_id'
-                AND ref.`id` = '$references_id'
+                AND reference.`id` = '$references_id'
                 AND item.`itemtype` LIKE 'PluginOrderReferenceFree'
-                ORDER BY `ref`.`name` ";
+                ORDER BY `reference`.`name` ";
          return $DB->query($query);
       }
    }
@@ -1518,15 +1518,15 @@ class PluginOrderOrder_Item extends CommonDBRelation {
 
       $query = "SELECT `glpi_plugin_order_orders_items`.`id` AS IDD, " .
                "`glpi_plugin_order_orders_items`.`plugin_order_references_id` AS id, " .
-               "ref.`name`, " .
-               "ref.`itemtype`, " .
-               "ref.`manufacturers_id` " .
-               "FROM `glpi_plugin_order_orders_items`, `" . $table . "` ref " .
+               "reference.`name`, " .
+               "reference.`itemtype`, " .
+               "reference.`manufacturers_id` " .
+               "FROM `glpi_plugin_order_orders_items`, `" . $table . "` reference " .
                "WHERE `glpi_plugin_order_orders_items`.`plugin_order_orders_id` = '" . $ID . "' " .
-               "AND `glpi_plugin_order_orders_items`.`plugin_order_references_id` = ref.`id` " .
+               "AND `glpi_plugin_order_orders_items`.`plugin_order_references_id` = reference.`id` " .
                $condition .
                "GROUP BY `glpi_plugin_order_orders_items`.`plugin_order_references_id` " .
-               "ORDER BY ref.`name`";
+               "ORDER BY reference.`name`";
       return $DB->query($query);
 
    }
