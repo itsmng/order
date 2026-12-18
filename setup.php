@@ -97,6 +97,10 @@ function plugin_order_check_prerequisites() : bool {
       echo "This plugin requires ITSM >= 1.0";
       return false;
    }
+   if (!class_exists(\ZipArchive::class)) {
+      echo sprintf(__('%s extension is missing'), 'PHP zip');
+      return false;
+   }
    if (!is_readable(__DIR__ . '/vendor/autoload.php') || !is_file(__DIR__ . '/vendor/autoload.php')) {
       echo "Run composer install --no-dev in the plugin directory<br>";
       return false;

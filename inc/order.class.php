@@ -1413,10 +1413,6 @@ class PluginOrderOrder extends CommonDBTM {
       $signature = $params['sign'];
 
       if ($template) {
-         if (!class_exists(\ZipArchive::class)) {
-            Html::displayErrorAndDie(sprintf(__('%s extension is missing'), 'PHP zip'));
-         }
-
          $config = [
             'PATH_TO_TMP' => GLPI_DOC_DIR.'/_tmp',
             'ZIP_PROXY'   => 'PhpZipProxy',
