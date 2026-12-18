@@ -1413,8 +1413,15 @@ class PluginOrderOrder extends CommonDBTM {
       $signature = $params['sign'];
 
       if ($template) {
-         $config = ['PATH_TO_TMP' => GLPI_DOC_DIR.'/_tmp'];
-         $odf = new Odtphp\Odf(PLUGIN_ORDER_TEMPLATE_DIR."$template", $config);
+         if (!class_exists(\ZipArchive::class)) {
+            Html::displayErrorAndDie(sprintf(__('%s extension is missing'), 'PHP zip'));
+         }
+
+         $config = [
+            'PATH_TO_TMP' => GLPI_DOC_DIR.'/_tmp',
+            'ZIP_PROXY'   => 'PhpZipProxy',
+         ];
+         $odf = new \Odf(PLUGIN_ORDER_TEMPLATE_DIR."$template", $config);
          $this->getFromDB($ID);
 
          if (file_exists(PLUGIN_ORDER_TEMPLATE_CUSTOM_DIR."custom.php")) {
@@ -1429,7 +1436,7 @@ class PluginOrderOrder extends CommonDBTM {
 
             try {
                $odf->setImage('logo', PLUGIN_ORDER_TEMPLATE_LOGO_DIR.'/logo.jpg');
-            } catch (\Odtphp\Exceptions\OdfException $e) {
+            } catch (\OdfException $e) {
                $is_cs_happy = true;
             }
 
@@ -1583,7 +1590,7 @@ class PluginOrderOrder extends CommonDBTM {
                foreach ($articleValues as $field => $val) {
                   try {
                      $article->setVars($field, $val, true, 'UTF-8');
-                  } catch (\Odtphp\Exceptions\OdfException $e) {
+                  } catch (\SegmentException $e) {
                      $is_cs_happy = true;
                   }
                }
@@ -1610,13 +1617,13 @@ class PluginOrderOrder extends CommonDBTM {
             if ($signature) {
                try {
                   $odf->setImage('sign', PLUGIN_ORDER_SIGNATURE_DIR.$signature);
-               } catch (\Odtphp\Exceptions\OdfException $e) {
+               } catch (\OdfException $e) {
                   $is_cs_happy = true;
                }
             } else {
                try {
                   $odf->setImage('sign', '../pics/nothing.gif');
-               } catch (\Odtphp\Exceptions\OdfException $e) {
+               } catch (\OdfException $e) {
                   $is_cs_happy = true;
                }
             }
@@ -1643,7 +1650,7 @@ class PluginOrderOrder extends CommonDBTM {
             foreach ($values as $field => $val) {
                try {
                   $odf->setVars($field, $val, true, 'UTF-8');
-               } catch (\Odtphp\Exceptions\OdfException $e) {
+               } catch (\OdfException $e) {
                   $is_cs_happy = true;
                }
             }
