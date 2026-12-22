@@ -97,7 +97,6 @@ class PluginOrderProfile extends CommonDBTM {
 
       $profile->displayRightsChoiceMatrix($rights, [
          'canedit'       => $canedit,
-         'default_class' => 'tab_bg_2',
          'title'         => __('Orders', 'order'),
       ]);
 
@@ -266,6 +265,9 @@ class PluginOrderProfile extends CommonDBTM {
       //Migration old rights in new ones
       foreach ($DB->request("SELECT `id` FROM `glpi_profiles`") as $prof) {
          self::migrateOneProfile($prof['id']);
+      }
+      if (empty($_SESSION['glpiactiveprofile']['id'])) {
+         return;
       }
       foreach ($DB->request("SELECT *
                              FROM `glpi_profilerights`

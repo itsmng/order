@@ -42,18 +42,14 @@ if (!isset($_GET["plugin_order_orders_id"])) {
 
 $PluginOrderSurveySupplier = new PluginOrderSurveySupplier();
 
+if (isset($_POST['add']) || isset($_POST['update'])) {
+   $PluginOrderSurveySupplier->checkSupplierForm($_POST);
+}
+
 if (isset($_POST["add"])) {
    if (PluginOrderSurveySupplier::canCreate()) {
       if (isset($_POST["plugin_order_orders_id"]) && $_POST["plugin_order_orders_id"] > 0) {
          $PluginOrderSurveySupplier->add($_POST);
-      }
-   }
-   Html::redirect($_SERVER['HTTP_REFERER']);
-
-} else if (isset($_POST["delete"])) {
-   if (PluginOrderSurveySupplier::canCreate()) {
-      foreach ($_POST["check"] as $ID => $value) {
-         $PluginOrderSurveySupplier->delete(["id" => $ID], 0, 0);
       }
    }
    Html::redirect($_SERVER['HTTP_REFERER']);

@@ -36,23 +36,5 @@ if (strpos($_SERVER['PHP_SELF'], "dropdownSupplier.php")) {
 
 Session::checkCentralAccess();
 
-// Make a select box
-if (isset($_POST["suppliers_id"])) {
-
-   // Make a select box
-   $query = "SELECT c.`id`, c.`name`, c.`firstname`
-             FROM `glpi_contacts` c
-             LEFT JOIN `glpi_contacts_suppliers` s ON (s.`contacts_id` = c.`id`)
-             WHERE s.`suppliers_id` = '{$_POST['suppliers_id']}'
-             ORDER BY c.`name`";
-   $result = $DB->query($query);
-   $number = $DB->numrows($result);
-
-   $values = [0 => Dropdown::EMPTY_VALUE];
-   if ($number) {
-      while ($data = $DB->fetchAssoc($result)) {
-         $values[$data['id']] = formatUserName('', '', $data['name'], $data['firstname']);
-      }
-   }
-   Dropdown::showFromArray($_POST['fieldname'], $values);
-}
+Session::checkRight('plugin_order_order', READ);
+echo PluginOrderOrder::contacts((int)($_POST['suppliers_id'] ?? 0));

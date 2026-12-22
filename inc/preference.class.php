@@ -151,40 +151,35 @@ class PluginOrderPreference extends CommonDBTM {
    }
 
 
-   public function showForm($ID) {
-      $version = plugin_version_order();
-      $this->getFromDB($ID);
-
-      echo "<form method='post' action='".Toolbox::getItemTypeFormURL(__CLASS__)."'><div align='center'>";
-      echo "<table class='tab_cadre_fixe' cellpadding='5'>";
-      echo "<tr><th colspan='2'>" . $version['name'] . " - ".$version['version']."</th></tr>";
-      echo "<tr class='tab_bg_2'><td align='center'>".__("Use this model", "order")."</td>";
-      echo "<td align='center'>";
-      self::dropdownFileTemplates($this->fields["template"]);
-      echo "</td></tr>";
-
-      echo "<tr class='tab_bg_2'><td align='center'>" .__("Use this sign", "order") ."</td>";
-      echo "<td align='center'>";
-      self::dropdownFileSignatures($this->fields["sign"]);
-      echo "</td></tr>";
-
-      if (isset($this->fields["sign"]) && !empty($this->fields["sign"])) {
-         echo "<tr class='tab_bg_2'><td align='center' colspan='2'>";
-          echo "<img src='".Plugin::getWebDir('order')."/front/signature.php?sign=".rawurlencode($this->fields["sign"])."'>";
-         echo "</td></tr>";
+   public static function showSelectors($template, $sign) {
+      $inputs = [];
+      foreach ([
+         'template' => [__('Use this model', 'order'), PLUGIN_ORDER_TEMPLATE_DIR, PLUGIN_ORDER_TEMPLATE_EXTENSION, $template],
+         'sign' => [__('Use this sign', 'order'), PLUGIN_ORDER_SIGNATURE_DIR, PLUGIN_ORDER_SIGNATURE_EXTENSION, $sign],
+      ] as $name => [$title, $directory, $extension, $selected]) {
+         $values = [];
+         foreach (self::getFiles($directory, $extension) as $file) {
+            $values[$file[0]] = PluginOrderLineTable::escape($file[0]);
+         }
+         $inputs[$title] = ['type' => 'select', 'name' => $name, 'values' => $values ?: [0 => Dropdown::EMPTY_VALUE],
+                            'value' => $selected];
       }
-
-      echo "<tr class='tab_bg_2'><td align='center' colspan='2'>";
-      echo Html::hidden('id', ['value' => $ID]);
-      echo Html::hidden('users_id', ['value' => $this->fields['users_id']]);
-      echo "<input type='submit' name='update' value='"._sx('button', 'Post')."' class='submit' ></td>";
-      echo "</tr>";
-
-      echo "</table>";
-      echo "</div>";
-      Html::closeForm();
+      PluginOrderLineTable::fields($inputs);
    }
 
+   public function showForm($ID) {
+      $this->getFromDB($ID);
+      echo "<form method='post' action='".self::getFormURL()."'>";
+      echo "<h2 class='h5'>".__('Orders management', 'order')."</h2>";
+      self::showSelectors($this->fields['template'] ?? '', $this->fields['sign'] ?? '');
+      if (!empty($this->fields['sign'])) {
+         echo "<img class='img-fluid d-block mb-3' alt='' src='".Plugin::getWebDir('order')."/front/signature.php?sign=".rawurlencode($this->fields['sign'])."'>";
+      }
+      echo Html::hidden('id', ['value' => $ID]);
+      echo Html::hidden('users_id', ['value' => Session::getLoginUserID()]);
+      echo Html::submit(_x('button', 'Save'), ['name' => 'update', 'class' => 'btn btn-primary']);
+      Html::closeForm();
+   }
 
    public static function getFiles($directory, $ext) {
       $array_file = [];

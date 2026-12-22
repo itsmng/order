@@ -95,8 +95,8 @@ function plugin_version_order() : array {
  * @return boolean
  */
 function plugin_order_check_prerequisites() : bool {
-   if (version_compare(ITSM_VERSION, '1.0', 'lt')) {
-      echo "This plugin requires ITSM >= 1.0";
+   if (version_compare(ITSM_VERSION, '2.0', 'lt')) {
+      echo "This plugin requires ITSM >= 2.0";
       return false;
    }
    if (!class_exists(\ZipArchive::class)) {

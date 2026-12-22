@@ -30,55 +30,27 @@
 
 include ("../../../inc/includes.php");
 
-Html::header(
-   __("Orders management", "order"),
-   $_SERVER['PHP_SELF'],
-   "management",
-   "PluginOrderMenu"
-);
-
-//If there's only one possibility, do not display menu!
-if (PluginOrderOrder::canView() && !PluginOrderReference::canView() && !PluginOrderBill::canView()) {
-   Html::redirect(Toolbox::getItemTypeSearchURL('PluginOrderOrder'));
-
-} else if (!PluginOrderOrder::canView() && PluginOrderReference::canView() && !PluginOrderBill::canView()) {
-   Html::redirect(Toolbox::getItemTypeSearchURL('PluginOrderReference'));
-
-} else if (!PluginOrderOrder::canView() && !PluginOrderReference::canView() && PluginOrderBill::canView()) {
-   Html::redirect(Toolbox::getItemTypeSearchURL('PluginOrderBill'));
+Session::checkCentralAccess();
+$links = [];
+foreach ([
+   PluginOrderOrder::class => ['fa-shopping-cart', __('Orders', 'order')],
+   PluginOrderReference::class => ['fa-boxes', __('Products references', 'order')],
+   PluginOrderBill::class => ['fa-file-invoice', __('Bills', 'order')],
+] as $type => $entry) {
+   if ($type::canView()) {
+      $links[$type::getSearchURL()] = $entry;
+   }
 }
-
-if (PluginOrderOrder::canView() || PluginOrderReference::canView()) {
-   echo "<div class='center'>";
-   echo "<table class='tab_cadre'>";
-   echo "<tr><th colspan='2'>" . __("Orders management", "order") . "</th></tr>";
-
-   if (PluginOrderOrder::canView()) {
-      echo "<tr class='tab_bg_1 center'>";
-      echo "<td><img src='../pics/order-icon.png'></td>";
-      echo "<td><a href='".Toolbox::getItemTypeSearchURL('PluginOrderOrder')."'>" .
-         __("Orders", "order") . "</a></td></tr>";
-   }
-
-   if (PluginOrderReference::canView()) {
-      echo "<tr class='tab_bg_1 center'>";
-      echo "<td><img src='../pics/reference-icon.png'></td>";
-      echo "<td><a href='".Toolbox::getItemTypeSearchURL('PluginOrderReference')."'>" .
-         __("Products references", "order") . "</a></td></tr>";
-   }
-
-   if (PluginOrderBill::canView()) {
-      echo "<tr class='tab_bg_1 center'>";
-      echo "<td><img src='../pics/bill-icon.png'></td>";
-      echo "<td><a href='".Toolbox::getItemTypeSearchURL('PluginOrderBill')."'>" .
-         __("Bills", "order") . "</a></td></tr>";
-   }
-
-   echo "</table></div>";
-} else {
-   echo "<div class='center'><br><br><img src=\"" . $CFG_GLPI["root_doc"] .
-         "/pics/warning.png\" alt=\"warning\"><br><br>";
-   echo "<b>" . __("Access denied") . "</b></div>";
+if (!$links) {
+   Html::displayRightError();
 }
-
+if (count($links) === 1) {
+   Html::redirect(array_key_first($links));
+}
+Html::header(__('Orders management', 'order'), $_SERVER['PHP_SELF'], 'management', 'PluginOrderMenu');
+echo "<h2 class='h5'>".__('Orders management', 'order')."</h2><div class='list-group'>";
+foreach ($links as $url => [$icon, $label]) {
+   echo "<a class='list-group-item list-group-item-action' href='$url'><i class='fas $icon me-2' aria-hidden='true'></i>$label</a>";
+}
+echo "</div>";
 Html::footer();

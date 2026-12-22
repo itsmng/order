@@ -71,510 +71,188 @@ class PluginOrderReception extends CommonDBChild {
    }
 
 
-   public function getFromDBByOrder($plugin_order_orders_id) {
-      global $DB;
-
-      $query = "SELECT * FROM `".$this->table."`
-               WHERE `plugin_order_orders_id` = '".$plugin_order_orders_id."' ";
-      if ($result = $DB->query($query)) {
-         if ($DB->numrows($result) != 1) {
-            return false;
-         }
-         $this->fields = $DB->fetchAssoc($result);
-         if (is_array($this->fields) && count($this->fields)) {
-            return true;
-         } else {
-            return false;
-         }
-      }
-      return false;
+   public static function canReceive(PluginOrderOrder $order): bool {
+      return $order->canDeliver() && !$order->isDeleted() && !$order->isTemplate()
+         && ($order->isApproved() || $order->isPartiallyDelivered() || $order->isDelivered());
    }
 
-
-   public function checkThisItemStatus($detailID, $states_id) {
-      global $DB;
-
-      $query = "SELECT `states_id`
-                FROM `glpi_plugin_order_orders_items`
-                WHERE `id` = '$detailID' ";
-      $result = $DB->query($query);
-      if ($DB->result($result, 0, "states_id") == $states_id) {
-         return true;
-      } else {
-         return false;
-      }
-   }
-
-
-   public function checkItemStatus($plugin_order_orders_id, $plugin_order_references_id, $states_id) {
-      return countElementsInTable(
-         "glpi_plugin_order_orders_items",
-         [
-            'plugin_order_orders_id' => $plugin_order_orders_id,
-            'plugin_order_references_id' => $plugin_order_references_id,
-            'states_id' => $states_id,
-         ]
-      );
-   }
-
-
-   public function deleteDelivery($detailID) {
-      global $DB;
-
-      $detail = new PluginOrderOrder_Item();
-      $detail->getFromDB($detailID);
-
-      if ($detail->fields["itemtype"] == 'SoftwareLicense') {
-
-         $result = $detail->queryRef($_POST["plugin_order_orders_id"],
-                                                    $detail->fields["plugin_order_references_id"],
-                                                    $detail->fields["price_taxfree"],
-                                                    $detail->fields["discount"],
-                                                    PluginOrderOrder::ORDER_DEVICE_DELIVRED);
-         $nb = $DB->numrows($result);
-
-         if ($nb) {
-            for ($i = 0; $i < $nb; $i++) {
-               $detailID = $DB->result($result, $i, 'id');
-               $detail->update([
-                  "id"                             => $detailID,
-                  "delivery_date"                  => 'NULL',
-                  "states_id"                      => PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED,
-                  "delivery_number"                => "",
-                  "plugin_order_deliverystates_id" => 0,
-                  "delivery_comment"               => "",
-               ]);
-            }
-         }
-
-      } else {
-         $detail->update([
-            "id"                             => $detailID,
-            "date"                           => 0,
-            "states_id"                      => PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED,
-            "delivery_number"                => "",
-            "plugin_order_deliverystates_id" => 0,
-            "delivery_comment"               => "",
-         ]);
-      }
-   }
-
-
-   public function defineTabs($options = []) {
-      $ong = [];
-      $this->addStandardTab(__CLASS__, $ong, $options);
-      $this->addStandardTab('Log', $ong, $options);
-
-      return $ong;
-   }
-
-
-   public function showForm ($ID, $options = []) {
+   public function showForm($ID, $options = []) {
       $this->initForm($ID, $options);
-      $this->showFormHeader($options);
-
-      $order_order = new PluginOrderOrder();
-      $order_order->getFromDB($this->getOrdersID());
-
-      $order_reference = new PluginOrderReference();
-      $order_reference->getFromDB($this->fields["plugin_order_references_id"]);
-
-      $canedit = $order_order->can($this->getOrdersID(), UPDATE)
-                 && !$order_order->canUpdateOrder()
-                 && !$order_order->isCanceled();
-
-      echo Html::hidden('plugin_order_orders_id', ['value' => $this->getOrdersID()]);
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>".__("Reference").": </td>";
-      echo "<td>";
-      if ($this->fields['itemtype'] == 'PluginOrderReferenceFree') {
-         echo $order_reference->fields["name"];
-      } else {
-         $data         = [];
-         $data["id"]   = $this->fields["plugin_order_references_id"];
-         $data["name"] = $order_reference->fields["name"];
-         echo $order_reference->getReceptionReferenceLink($data);
+      $order = new PluginOrderOrder();
+      $order->check($this->getOrdersID(), READ);
+      if (!self::canReceive($order)) {
+         Html::displayRightError();
       }
-      echo "</td>";
-
-      echo "<td>".__("Taken delivery", "order")."</td>";
-      echo "<td>";
-      Dropdown::showYesNo('states_id', $this->fields['states_id']);
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>".__("Delivery form").": </td>";
-      echo "<td>";
-      if ($canedit) {
-         Html::autocompletionTextField($this, "delivery_number");
-      } else {
-         echo $this->fields["delivery_number"];
+      $line = PluginOrderLineTable::lines($order, ['id' => $ID])[$ID];
+      $inputs = [
+         __('Reference') => ['content' => PluginOrderLineTable::reference($line)],
+         __('Taken delivery', 'order') => ['type' => 'checkbox', 'name' => 'states_id', 'value' => $line['states_id']],
+         __('Delivery date') => ['type' => 'date', 'name' => 'delivery_date', 'value' => $line['delivery_date']],
+         __('Delivery form') => ['type' => 'text', 'name' => 'delivery_number', 'value' => $line['delivery_number']],
+         __('Delivery status', 'order') => [
+            'type' => 'select', 'name' => 'plugin_order_deliverystates_id',
+            'itemtype' => PluginOrderDeliveryState::class, 'value' => $line['plugin_order_deliverystates_id'],
+         ],
+      ];
+      if (PluginOrderBill::canAssign($order)) {
+         $inputs[__('Bill', 'order')] = PluginOrderBill::selector($order, $line['plugin_order_bills_id']);
       }
-      echo "</td>";
-
-      echo "<td>".__("Delivery date").": </td>";
-      echo "<td>";
-      if ($canedit) {
-         Html::showDateField("delivery_date", [
-            'value'      => $this->fields["delivery_date"],
-            'maybeempty' => true,
-            'canedit'    => true
-         ]);
-      } else {
-         echo Html::convDate($this->fields["delivery_date"]);
-      }
-      echo "</td>";
-
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'>";
-
-      echo "<td>".__("Delivery status", "order").": </td>";
-      echo "<td>";
-      if ($canedit) {
-         PluginOrderDeliveryState::Dropdown([
-            'name'  => "plugin_order_deliverystates_id",
-            'value' => $this->fields["plugin_order_deliverystates_id"]
-         ]);
-      } else {
-         echo Dropdown::getDropdownName("glpi_plugin_order_deliverystates",
-                                        $this->fields["plugin_order_deliverystates_id"]);
-      }
-      echo "</td>";
-
-      echo "<td>".__("Bill", "order")."</td>";
-      echo "<td>";
-      if (Session::haveRight("plugin_order_bill", UPDATE)) {
-         PluginOrderBill::Dropdown([
-            'name'  => "plugin_order_bills_id",
-            'value' => $this->fields["plugin_order_bills_id"]
-         ]);
-      } else if (Session::haveRight("plugin_order_bill", UPDATE)) {
-         echo Dropdown::getDropdownName("glpi_plugin_order_bills",
-                                        $this->fields["plugin_order_bills_id"]);
-      }
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr class='tab_bg_1'><td>";
-      //comments of order
-      echo __("Comments").": </td>";
-      echo "<td colspan='3'>";
-      if ($canedit) {
-         echo "<textarea cols='100' rows='4' name='delivery_comment'>" .
-             $this->fields["delivery_comment"]."</textarea>";
-      } else {
-         echo $this->fields["delivery_comment"];
-      }
-      echo "</td>";
-      echo "</tr>";
-      $options['candel'] = false;
-      $this->showFormButtons($options);
-
+      $inputs[__('Comments')] = [
+         'type' => 'textarea', 'name' => 'delivery_comment', 'col_lg' => 12,
+         'value' => PluginOrderLineTable::escape($line['delivery_comment']),
+      ];
+      renderTwigForm([
+         'action' => self::getFormURL(),
+         'content' => [self::getTypeName() => ['visible' => true, 'inputs' => $inputs]],
+         'buttons' => [['type' => 'submit', 'name' => 'update', 'class' => 'btn btn-primary', 'value' => _x('button', 'Save')]],
+      ], '', ['id' => $ID]);
       return true;
    }
 
-
-   public function showOrderReception($orders_id) {
-      global $DB;
-
-      $order_order = new PluginOrderOrder();
-      $order_item  = new PluginOrderOrder_Item();
-      $reference   = new PluginOrderReference();
-      $order_order->getFromDB($orders_id);
-
-      Session::initNavigateListItems($this->getType(),
-                                     __("Order", "order")." = ".$order_order->fields["name"]);
-
-      $canedit = self::canCreate()
-                 && !$order_order->canUpdateOrder()
-                 && !$order_order->isCanceled();
-
-      $result_ref = $order_item->queryDetail($orders_id, 'glpi_plugin_order_references');
-      $numref     = $DB->numrows($result_ref);
-
-      while ($data_ref = $DB->fetchArray($result_ref)) {
-         self::showOrderReceptionItem($data_ref, $numref, $canedit, $reference, $order_item, $orders_id, $order_order,
-                                      'glpi_plugin_order_references');
+   public function showOrderReception(PluginOrderOrder $order) {
+      $waiting = $delivered = [];
+      $editable = self::canReceive($order);
+      Session::initNavigateListItems(self::class, __("Order", "order")." = ".$order->getName());
+      $lines = PluginOrderLineTable::lines($order);
+      if (!$lines) {
+         echo "<p class='alert alert-info'>".__('No item to take delivery of', 'order')."</p>";
+         return;
       }
-
-      $result_reffree = $order_item->queryDetail($orders_id, 'glpi_plugin_order_referencefrees');
-      $numreffree     = $DB->numrows($result_reffree);
-
-      while ($data_reffree = $DB->fetchArray($result_reffree)) {
-         self::showOrderReceptionItem($data_reffree, $numreffree, $canedit, $reference, $order_item, $orders_id,
-                                      $order_order, 'glpi_plugin_order_referencefrees');
-      }
-   }
-
-   public function showOrderReceptionItem($data_ref, $numref, $canedit, $reference, $order_item, $orders_id, $order_order, $table) {
-      global $DB, $CFG_GLPI;
-
-      echo "<div class='center'><table class='tab_cadre_fixe'>";
-
-      if (!$numref) {
-         echo "<tr><th>" . __("No item to take delivery of", "order") . "</th></tr></table></div>";
-      } else {
-         $references_id  = $data_ref["id"];
-         $typeRef        = $data_ref["itemtype"];
-         $price_taxfree  = $data_ref["price_taxfree"];
-         $discount       = $data_ref["discount"];
-         $canmassive     = $order_order->canDeliver()
-                           && $this->checkItemStatus($orders_id,
-                                                     $references_id,
-                                                     PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED);
-
-         $massiveactionparams = [
-            'extraparams' => [
-               'massive_action_fields' => [
-                  'plugin_order_orders_id',
-                  'plugin_order_references_id',
-               ]
-            ]
+      $count = 0;
+      foreach (PluginOrderLineTable::groupLicenses($lines) as $id => $line) {
+         $row = [
+            $id, PluginOrderLineTable::reference($line), PluginOrderLineTable::typeName($line['itemtype']),
+            PluginOrderLineTable::escape(Dropdown::getDropdownName('glpi_manufacturers', $line['reference']['manufacturers_id'] ?? 0)),
+            $line['quantity'], Html::formatNumber($line['price_taxfree']), Html::formatNumber($line['discount']),
          ];
-
-         $item = new $typeRef();
-         $rand = mt_rand();
-         echo "<tr><th><ul><li>";
-         echo "<a href=\"javascript:showHideDiv('reception$rand','reception_img$rand', '".
-              $CFG_GLPI['root_doc']."/pics/plus.png','".$CFG_GLPI['root_doc']."/pics/moins.png');\">";
-         echo "<img alt='' name='reception_img$rand' src=\"".$CFG_GLPI['root_doc']."/pics/plus.png\">";
-         echo "</a>";
-         echo "</li></ul></th>";
-         echo "<th>" . __("Assets") . "</th>";
-         echo "<th>" . __("Manufacturer") . "</th>";
-         echo "<th>" . __("Product reference", "order") . "</th>";
-         echo "<th>" . __("Delivered items", "order") . "</th>";
-         echo "</tr>";
-         echo "<tr class='tab_bg_1 center'>";
-         echo "<td></td>";
-         echo "<td align='center'>" . $item->getTypeName() . "</td>";
-         echo "<td align='center'>" . Dropdown::getDropdownName("glpi_manufacturers",
-                                                                $data_ref["manufacturers_id"]) . "</td>";
-         if ($table == 'glpi_plugin_order_referencefrees') {
-            echo "<td>" . $data_ref['name'] . "</td>";
-         } else {
-            echo "<td>" . $reference->getReceptionReferenceLink($data_ref) . "</td>";
+         if (!$line['states_id']) {
+            $waiting[$id] = $row;
+            continue;
          }
-         $total = $order_item->getTotalQuantityByRefAndDiscount($orders_id,
-                                                                $references_id,
-                                                                $data_ref["price_taxfree"],
-                                                                $data_ref["discount"]);
-         echo "<td>" . $order_item->getDeliveredQuantity($orders_id,
-                                                         $references_id,
-                                                         $data_ref["price_taxfree"],
-                                                         $data_ref["discount"])
-              . " / " . $total . "</td>";
-         echo "</tr></table>";
-
-         echo "<div class='center' id='reception$rand' style='display:none'>";
-
-         $query = "SELECT items.`id` AS IDD,
-                             reference.`id` AS id,
-                             reference.`templates_id`,
-                             items.`states_id`,
-                             items.`comment`,
-                             items.`plugin_order_deliverystates_id`,
-                             items.`delivery_date`,
-                             items.`delivery_number`,
-                             reference.`name`,
-                             reference.`itemtype`,
-                             items.`items_id`
-                    FROM `glpi_plugin_order_orders_items` as items,
-                         `".$table."` as reference
-                    WHERE items.`plugin_order_orders_id` = '$orders_id'
-                    AND items.`plugin_order_references_id` = '" . $references_id . "'
-                    AND items.`plugin_order_references_id` = reference.`id`
-                    AND items.`discount` LIKE '" . $discount . "'
-                    AND items.`price_taxfree` LIKE '" . $price_taxfree . "' ";
-         if ($typeRef == 'SoftwareLicense') {
-            $query.=" GROUP BY reference.`name` ";
+         $count += $line['quantity'];
+         Session::addToNavigateListItems(self::class, $id);
+         $row[] = Html::convDate($line['delivery_date']);
+         $row[] = PluginOrderLineTable::escape($line['delivery_number']);
+         $row[] = PluginOrderLineTable::escape(Dropdown::getDropdownName(PluginOrderDeliveryState::getTable(), $line['plugin_order_deliverystates_id']));
+         if ($editable) {
+            $row[] = '<a href="'.self::getFormURL().'?id='.$id.'">'._x('button', 'Edit').'</a>';
          }
-         $query.=" ORDER BY reference.`name` ";
-         $result = $DB->query($query);
-         $num    = $DB->numrows($result);
-
-         $all_data = [];
-         while ($data = $DB->fetchArray($result)) {
-            $all_data[] = $data;
-         }
-
-         if ($canmassive && $num) {
-            Html::openMassiveActionsForm('mass'.__CLASS__.$rand);
-            $massiveactionparams['container']   = 'mass'.__CLASS__.$rand;
-            $massiveactionparams['item']        = $order_order;
-            $massiveactionparams['rand']        = $rand;
-            $massiveactionparams['extraparams']['plugin_order_orders_id']     = $orders_id;
-            $massiveactionparams['extraparams']['plugin_order_references_id'] = $references_id;
-            Html::showMassiveActions($massiveactionparams);
-         }
-
-         echo "<table class='tab_cadre_fixe'>";
-         echo "<tr>";
-         if ($order_order->canDeliver()) {
-            echo "<th width='15'>".Html::getCheckAllAsCheckbox('mass'.__CLASS__.$rand)."</th>";
-         }
-         if ($typeRef != 'SoftwareLicense') {
-            echo "<th>" . __("ID") . "</th>";
-         }
-         echo "<th>" . __("Reference") . "</th>";
-         echo "<th>" . __("Status") . "</th>";
-         echo "<th>" . __("Delivery date") . "</th>";
-         echo "<th>" . __("Delivery form") . "</th>";
-         echo "<th>" . __("Delivery status", "order") . "</th>";
-         echo "</tr>";
-
-         foreach ($all_data as $data) {
-            $detailID = $data["IDD"];
-            Session::addToNavigateListItems($this->getType(), $detailID);
-            echo "<tr class='tab_bg_2'>";
-            $status    = 1;
-            if ($typeRef != 'SoftwareLicense') {
-               $status = $this->checkThisItemStatus($detailID,
-                                                    PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED);
-            }
-
-            if ($order_order->canDeliver() && $status) {
-               echo "<td width='15' align='left'>";
-               Html::showMassiveActionCheckBox(__CLASS__, $detailID);
-               echo "</td>";
-            } else {
-               echo "<td width='15' align='left'></td>";
-            }
-
-            if ($typeRef != 'SoftwareLicense') {
-               echo "<td align='center'>" . $data["IDD"]."&nbsp;";
-               Html::showTooltip($data['comment']);
-               echo "</td>";
-            }
-            if ($table == 'glpi_plugin_order_referencefrees') {
-               echo "<td align='center'>" . $data['name'] . "</td>";
-            } else {
-               echo "<td align='center'>" . $reference->getReceptionReferenceLink($data) . "</td>";
-            }
-            echo "<td align='center'>";
-            $link=Toolbox::getItemTypeFormURL($this->getType());
-            if ($canedit && $data["states_id"] == PluginOrderOrder::ORDER_DEVICE_DELIVRED) {
-               echo "<a href=\"" . $link . "?id=".$data["IDD"]."\">";
-            }
-            echo $this->getReceptionStatus($detailID);
-            if ($canedit && $data["states_id"] == PluginOrderOrder::ORDER_DEVICE_DELIVRED) {
-               echo "</a>";
-            }
-            echo "</td>";
-            echo "<td align='center'>" . Html::convDate($data["delivery_date"]) . "</td>";
-            echo "<td align='center'>" . $data["delivery_number"] . "</td>";
-            echo "<td align='center'>" .
-                 Dropdown::getDropdownName("glpi_plugin_order_deliverystates",
-                                           $data["plugin_order_deliverystates_id"]) . "</td>";
-            echo Html::hidden("id[$detailID]",
-                              ['value' => $detailID]);
-            echo Html::hidden("name[$detailID]",
-                              ['value' => $data["name"]]);
-            echo Html::hidden("plugin_order_references_id[$detailID]",
-                              ['value' => $data["id"]]);
-            echo Html::hidden("itemtype[$detailID]",
-                              ['value' => $data["itemtype"]]);
-            echo Html::hidden("templates_id[$detailID]",
-                              ['value' => $data["templates_id"]]);
-            echo Html::hidden("states_id[$detailID]",
-                              ['value' => $data["states_id"]]);
-
-         }
-         echo "</table>";
-
-         if ($canmassive) {
-            if ($num > 10) {
-               $massiveactionparams['ontop'] = false;
-               Html::showMassiveActions($massiveactionparams);
-            }
-            Html::closeForm();
-         }
-
-         echo "</div>";
+         $delivered[$id] = $row;
       }
-      echo "<br>";
+      $fields = [__('ID'), __('Reference'), __('Assets'), __('Manufacturer'), __('Quantity', 'order'),
+                 __('Unit price tax free', 'order'), __('Discount (%)', 'order')];
+      if ($waiting) {
+         echo "<h2 class='h5'>".__('Waiting for delivery', 'order')."</h2>";
+         PluginOrderLineTable::show($order, 'orderPending', $fields, $waiting, self::class,
+            $editable ? [self::class.MassiveAction::CLASS_ACTION_SEPARATOR.'reception' => __('Take item delivery', 'order')] : []);
+      }
+      echo "<h2 class='h5 mt-3'>".__('Delivered items', 'order')." ($count / ".count($lines).")</h2>";
+      if ($delivered) {
+         array_push($fields, __('Delivery date'), __('Delivery form'), __('Delivery status', 'order'));
+         if ($editable) {
+            $fields[] = __('Action');
+         }
+         PluginOrderLineTable::show($order, 'orderDelivered', $fields, $delivered);
+      }
    }
-
-
-   function getForbiddenStandardMassiveAction() {
-      $forbidden   = parent::getForbiddenStandardMassiveAction();
-      $forbidden[] = 'update';
-      $forbidden[] = 'purge';
-      $forbidden[] = 'ObjectLock:unlock';
-      return $forbidden;
-   }
-
-
-   function getSpecificMassiveActions($checkitem = null) {
-      $actions = parent::getSpecificMassiveActions($checkitem);
-      $sep     = __CLASS__.MassiveAction::CLASS_ACTION_SEPARATOR;
-
-      $actions[$sep.'reception'] = __("Take item delivery", "order");
-
-      return $actions;
-   }
-
 
    static function showMassiveActionsSubForm(MassiveAction $ma) {
-      $reception = new self;
-      switch ($ma->getAction()) {
-         case 'reception':
-            $reception->showReceptionForm($ma->POST);
-            break;
+      if ($ma->getAction() !== 'reception') {
+         return parent::showMassiveActionsSubForm($ma);
       }
-
-      return parent::showMassiveActionsSubForm($ma);
-   }
-
-
-   static function processMassiveActionsForOneItemtype(MassiveAction $ma, CommonDBTM $item,
-                                                       array $ids) {
-      $reception  = new PluginOrderReception();
-      switch ($ma->getAction()) {
-         case 'reception':
-            $reception->updateReceptionStatus($ma);
-            break;
+      $order = PluginOrderLineTable::orderForAction($ma);
+      if (!$order || !self::canReceive($order)) {
+         return true;
       }
-      parent::processMassiveActionsForOneItemtype($ma, $item, $ids);
-   }
-
-
-   public function showReceptionForm($params = []) {
-      echo "<label class='order_ma'>" . __("Delivery date") . "</label>";
-      Html::showDateField("delivery_date", ['value'      => date("Y-m-d"),
-                                            'maybeempty' => true,
-                                            'canedit'    => true]);
-
-      echo "<label class='order_ma'>".__("Delivery form") . "</label>";
-      echo "<input type='text' name='delivery_number' size='20'>";
-
-      echo "<label class='order_ma'>".__("Delivery status", "order") . "</label>";
-      PluginOrderDeliveryState::Dropdown(['name' => "plugin_order_deliverystates_id"]);
-
+      $inputs = [
+         __('Delivery date') => ['type' => 'date', 'name' => 'delivery_date', 'value' => date('Y-m-d')],
+         __('Delivery form') => ['type' => 'text', 'name' => 'delivery_number'],
+         __('Delivery status', 'order') => [
+            'type' => 'select', 'name' => 'plugin_order_deliverystates_id', 'itemtype' => PluginOrderDeliveryState::class,
+         ],
+      ];
       $config = PluginOrderConfig::getConfig();
       if ($config->canGenerateAsset() == PluginOrderConfig::CONFIG_ASK) {
-         echo "<label class='order_ma'>". __("Enable automatic generation", "order") . "</label>";
-         Dropdown::showFromArray('manual_generate', [
-            PluginOrderConfig::CONFIG_NEVER => __('No'),
-            PluginOrderConfig::CONFIG_YES   => __('Yes')
-         ]);
+         $inputs[__('Enable automatic generation', 'order')] = ['type' => 'checkbox', 'name' => 'manual_generate'];
+         foreach (['generated_name' => __('Default name', 'order'), 'generated_serial' => __('Default serial number', 'order'),
+                   'generated_otherserial' => __('Default inventory number', 'order')] as $name => $title) {
+            $inputs[$title] = ['type' => 'text', 'name' => $name, 'value' => $config->fields[$name]];
+         }
+      }
+      PluginOrderLineTable::fields($inputs);
+      return false;
+   }
 
-         echo "<label class='order_ma'>" . __("Default name", "order") . "</label>";
-         Html::autocompletionTextField($config, "generated_name");
-
-         echo "<label class='order_ma'>" . __("Default serial number", "order") . "</label>";
-         Html::autocompletionTextField($config, "generated_serial");
-
-         echo "<label class='order_ma'>" . __("Default inventory number", "order") . "<label>";
-         Html::autocompletionTextField($config, "generated_otherserial");
+   static function processMassiveActionsForOneItemtype(MassiveAction $ma, CommonDBTM $item, array $ids) {
+      if ($ma->getAction() !== 'reception') {
+         return parent::processMassiveActionsForOneItemtype($ma, $item, $ids);
+      }
+      $order = PluginOrderLineTable::orderForAction($ma);
+      $allowed = $item instanceof self && $order && self::canReceive($order);
+      $changed = false;
+      foreach ($ids as $id) {
+         $detail = new PluginOrderOrder_Item();
+         if (!$allowed || !$detail->getFromDB($id) || $detail->fields['plugin_order_orders_id'] != $order->getID()) {
+            $ma->itemDone($item->getType(), $id, MassiveAction::ACTION_NORIGHT);
+            continue;
+         }
+         $ok = !$detail->fields['states_id'] && self::saveDelivery($detail, $ma->getInput(), true);
+         $changed = $changed || $ok;
+         $ma->itemDone(self::class, $id, $ok ? MassiveAction::ACTION_OK : MassiveAction::ACTION_KO);
+      }
+      if ($changed) {
+         self::updateDelivryStatus($order->getID());
       }
    }
 
+   /** Licenses are received and edited as a single lot with the same price and discount. */
+   public static function saveDelivery(PluginOrderOrder_Item $detail, array $input, bool $receive): bool {
+      $line = $detail->fields;
+      $delivered = $receive || !empty($input['states_id']);
+      $values = [
+         'states_id' => (int)$delivered,
+         'delivery_date' => $delivered && !empty($input['delivery_date']) ? $input['delivery_date'] : 'NULL',
+         'delivery_number' => $delivered ? ($input['delivery_number'] ?? '') : '',
+         'plugin_order_deliverystates_id' => $delivered ? (int)($input['plugin_order_deliverystates_id'] ?? 0) : 0,
+      ];
+      if (!$receive) {
+         $values['delivery_comment'] = $delivered ? ($input['delivery_comment'] ?? '') : '';
+      }
+      foreach ($detail->lineIds() as $id) {
+         if (!$detail->update(['id' => $id] + $values)) {
+            return false;
+         }
+      }
+      if ($receive && $line['itemtype'] !== SoftwareLicense::class && !$line['items_id']) {
+         self::generateAsset([
+            'itemtype' => $line['itemtype'], 'items_id' => $line['id'], 'entities_id' => $line['entities_id'],
+            'plugin_order_orders_id' => $line['plugin_order_orders_id'],
+            'plugin_order_references_id' => $line['plugin_order_references_id'],
+            'manual_generate' => $input['manual_generate'] ?? 0,
+            'name' => $input['generated_name'] ?? '', 'serial' => $input['generated_serial'] ?? '',
+            'otherserial' => $input['generated_otherserial'] ?? '',
+         ]);
+      }
+      return true;
+   }
+
+   public static function updateDelivryStatus($orders_id) {
+      $order = new PluginOrderOrder();
+      if (!$order->getFromDB($orders_id) || $order->isCanceled() || $order->isPaid() || $order->canUpdateOrder()) {
+         return;
+      }
+      $config = PluginOrderConfig::getConfig();
+      $criteria = ['plugin_order_orders_id' => $orders_id];
+      $delivered = countElementsInTable(self::getTable(), $criteria + ['states_id' => PluginOrderOrder::ORDER_DEVICE_DELIVRED]);
+      $status = $config->getApprovedState();
+      if ($delivered) {
+         $status = $delivered == countElementsInTable(self::getTable(), $criteria)
+            ? $config->getDeliveredState() : $config->getPartiallyDeliveredState();
+      }
+      if ($order->getState() != $status) {
+         $order->updateOrderStatus($orders_id, $status);
+      }
+   }
 
    public function getReceptionStatus($ID) {
       $detail = new PluginOrderOrder_Item();
@@ -593,271 +271,6 @@ class PluginOrderReception extends CommonDBChild {
    }
 
 
-   public function updateBulkReceptionStatus($params) {
-      global $DB;
-
-      $query = "SELECT `id`, `itemtype`, 'entities_id'
-               FROM `glpi_plugin_order_orders_items`
-               WHERE `plugin_order_orders_id` = '{$params["plugin_order_orders_id"]}'
-               AND `plugin_order_references_id` = '{$params["plugin_order_references_id"]}'
-               AND `states_id` = 0 ";
-
-      $result  = $DB->query($query);
-      $nb      = $DB->numrows($result);
-
-      if ($nb < $params['number_reception']) {
-         Session::addMessageAfterRedirect(__("Not enough items to deliver", "order"), true, ERROR);
-      } else {
-         for ($i = 0; $i < $params['number_reception']; $i++) {
-            $this->receptionOneItem($DB->result($result, $i, 0), $params['plugin_order_orders_id'],
-                                    $params["delivery_date"], $params["delivery_number"],
-                                    $params["plugin_order_deliverystates_id"]);
-
-            // Automatic generate asset
-            $options = [
-               "itemtype"                   => $DB->result($result, $i, "itemtype"),
-               "items_id"                   => $DB->result($result, $i, "id"),
-               "entities_id"                => $_SESSION['glpiactive_entity'],
-               "plugin_order_orders_id"     => $params['plugin_order_orders_id'],
-               "plugin_order_references_id" => $params["plugin_order_references_id"],
-            ];
-
-            $config = PluginOrderConfig::getConfig();
-            if ($config->canGenerateAsset() == PluginOrderConfig::CONFIG_ASK) {
-               $options['manual_generate'] = $params['manual_generate'];
-               if ($params['manual_generate'] == 1) {
-                  $options['name']            = $params['generated_name'];
-                  $options['serial']          = $params['generated_serial'];
-                  $options['otherserial']     = $params['generated_otherserial'];
-                  $options['generate_assets'] = $params['generate_assets'];
-               }
-            }
-            self::generateAsset($options);
-            $this->updateReceptionStatus([
-               'items' => [
-                  __CLASS__ => [
-                     $DB->result($result, $i, 0) => 'on'
-                  ]
-               ]
-            ]);
-         }
-         self::updateDelivryStatus($params['plugin_order_orders_id']);
-      }
-   }
-
-
-   public function receptionOneItem($detailID, $orders_id, $delivery_date, $delivery_nb, $state_id) {
-      $detail = new PluginOrderOrder_Item();
-      $detail->update([
-         "id"                             => $detailID,
-         "delivery_date"                  => $delivery_date,
-         "states_id"                      => PluginOrderOrder::ORDER_DEVICE_DELIVRED,
-         "delivery_number"                => $delivery_nb,
-         "plugin_order_deliverystates_id" => $state_id,
-      ]);
-
-      Session::addMessageAfterRedirect(__("Item successfully taken delivery", "order"), true);
-   }
-
-
-   public function receptionAllItem($detailID, $ref_id, $orders_id, $delivery_date, $delivery_nb, $state_id) {
-      global $DB;
-
-      $detail = new PluginOrderOrder_Item();
-      $detail->getFromDB($detailID);
-      $result = $detail->queryRef($_POST["plugin_order_orders_id"],
-                                  $ref_id,
-                                  $detail->fields["price_taxfree"],
-                                  $detail->fields["discount"],
-                                  PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED);
-      $nb = $DB->numrows($result);
-
-      if ($nb) {
-         for ($i = 0; $i < $nb; $i++) {
-            $detailID = $DB->result($result, $i, 'id');
-            $detail->update([
-               "id"                             => $detailID,
-               "delivery_date"                  => $delivery_date,
-               "states_id"                      => PluginOrderOrder::ORDER_DEVICE_DELIVRED,
-               "delivery_number"                => $delivery_nb,
-               "plugin_order_deliverystates_id" => $state_id,
-            ]);
-         }
-      }
-      Session::addMessageAfterRedirect(__("Item successfully taken delivery", "order"), true);
-   }
-
-
-   public function updateReceptionStatus($params) {
-      global $DB;
-
-      $detail                 = new PluginOrderOrder_Item();
-      $plugin_order_orders_id = 0;
-      $ma                     = false;
-
-      // from MassiveAction process, we get ma object, so convert it into array
-      if (is_object($params)) {
-         $ma      = $params;
-         $params2 = (array) $params;
-      }
-
-      if (isset($params2['items'][__CLASS__])) {
-         $additional_data_ite = $DB->request([
-            'SELECT' => [
-               'glpi_plugin_order_orders_items.id',
-               'glpi_plugin_order_references.id AS plugin_order_references_id',
-               'glpi_plugin_order_references.itemtype',
-            ],
-            'FROM' => [
-               'glpi_plugin_order_orders_items'
-            ],
-            'LEFT JOIN' => [
-               'glpi_plugin_order_references' => [
-                  'FKEY' => [
-                     'glpi_plugin_order_orders_items' => 'plugin_order_references_id',
-                     'glpi_plugin_order_references'   => 'id',
-                  ]
-               ]
-            ],
-            'WHERE' => [
-               'glpi_plugin_order_orders_items.id' => array_keys($params2['items'][__CLASS__])
-            ]
-         ]);
-         $additional_data = [];
-         foreach ($additional_data_ite as $add_values) {
-            $additional_data[$add_values['id']] = $add_values;
-         }
-
-         foreach ($params2['items'][__CLASS__] as $key => $val) {
-            if ($val < 1) {
-                continue;
-            }
-            $add_data = $additional_data[$key];
-            if ($add_data["itemtype"] == 'SoftwareLicense') {
-               $this->receptionAllItem($key,
-                                       $add_data["plugin_order_references_id"],
-                                       $params2['POST']["plugin_order_orders_id"],
-                                       $params2['POST']["delivery_date"],
-                                       $params2['POST']["delivery_number"],
-                                       $params2['POST']["plugin_order_deliverystates_id"]);
-
-               $plugin_order_orders_id = $params2['POST']["plugin_order_orders_id"];
-            } else {
-               if ($detail->getFromDB($key)) {
-                  if (!$plugin_order_orders_id) {
-                     $plugin_order_orders_id = $detail->fields["plugin_order_orders_id"];
-                  }
-
-                  if ($detail->fields["states_id"] == PluginOrderOrder::ORDER_DEVICE_NOT_DELIVRED) {
-                     $this->receptionOneItem($key, $plugin_order_orders_id,
-                                             $params2['POST']["delivery_date"],
-                                             $params2['POST']["delivery_number"],
-                                             $params2['POST']["plugin_order_deliverystates_id"]);
-                     if ($ma !== false) {
-                        $ma->itemDone(__CLASS__, $key, MassiveAction::ACTION_OK);
-                     }
-                  } else {
-                     Session::addMessageAfterRedirect(__("Item already taken delivery", "order"), true, ERROR);
-                     if ($ma !== false) {
-                        $ma->itemDone(__CLASS__, $key, MassiveAction::ACTION_KO);
-                     }
-                  }
-
-                  // Automatic generate asset
-                  $options = [
-                     "itemtype"                   => $add_data["itemtype"],
-                     "items_id"                   => $key,
-                     'entities_id'                => $detail->getEntityID(),
-                     "plugin_order_orders_id"     => $detail->fields["plugin_order_orders_id"],
-                     "plugin_order_references_id" => $add_data["plugin_order_references_id"],
-                  ];
-
-                  $config = PluginOrderConfig::getConfig(true);
-                  if ($config->canGenerateAsset() == PluginOrderConfig::CONFIG_ASK) {
-                     $options['manual_generate'] = $params2['POST']['manual_generate'];
-                     if ($params2['POST']['manual_generate'] == 1) {
-                        $options['name']            = $params2['POST']['generated_name'];
-                        $options['serial']          = $params2['POST']['generated_serial'];
-                        $options['otherserial']     = $params2['POST']['generated_otherserial'];
-                     }
-                  }
-                  self::generateAsset($options);
-               }
-            }
-         }
-
-         self::updateDelivryStatus($plugin_order_orders_id);
-      } else {
-         Session::addMessageAfterRedirect(__("No item selected", "order"), false, ERROR);
-      }
-   }
-
-
-   public static function updateDelivryStatus($orders_id) {
-      global $DB;
-
-      $config = PluginOrderConfig::getConfig();
-      $order  = new PluginOrderOrder();
-
-      $order->getFromDB($orders_id);
-
-      $query = "SELECT `states_id`
-                FROM `glpi_plugin_order_orders_items`
-                WHERE `plugin_order_orders_id` = '$orders_id'";
-      $result = $DB->query($query);
-      $number = $DB->numrows($result);
-
-      $delivery_status = 0;
-      $is_delivered    = 1; //Except order to be totally delivered
-      if ($number) {
-         while ($data = $DB->fetchArray($result)) {
-            if ($data["states_id"] == PluginOrderOrder::ORDER_DEVICE_DELIVRED) {
-               $delivery_status = 1;
-            } else {
-               $is_delivered    = 0;
-            }
-         }
-      }
-
-      //Are all items delivered ?
-      if ($is_delivered && !$order->isDelivered()) {
-          $order->updateOrderStatus($orders_id, $config->getDeliveredState());
-         //At least one item is delivered
-      } else {
-         if ($delivery_status) {
-            $order->updateOrderStatus($orders_id,
-                                      $config->getPartiallyDeliveredState());
-         }
-      }
-   }
-
-
-   public function prepareInputForUpdate($input) {
-      if (isset($input['states_id']) && !$input['states_id']) {
-         $input['delivery_date']                  = null;
-         $input['delivery_number']                = '';
-         $input['plugin_order_deliverystates_id'] = 0;
-      }
-      return $input;
-   }
-
-
-   public function post_updateItem($history = 1) {
-      self::updateDelivryStatus($this->fields['plugin_order_orders_id']);
-   }
-
-
-   public function post_purgeItem() {
-      self::updateDelivryStatus($this->fields['plugin_order_orders_id']);
-   }
-
-
-   /**
-   *
-   * @param $options
-   *
-   * @return void
-   */
    public static function generateAsset($options = []) {
       // No asset should be generated for PluginOrderOther and PluginOrderReferenceFree items.
       if (array_key_exists('itemtype', $options)
@@ -920,8 +333,7 @@ class PluginOrderReception extends CommonDBChild {
 
    public function getTabNameForItem(CommonGLPI $item, $withtemplate = 0) {
       if ($item->getType() == 'PluginOrderOrder'
-          && Session::haveRight('plugin_order_order', PluginOrderOrder::canView())
-          && $item->getState() > PluginOrderOrderState::WAITING_FOR_APPROVAL) {
+          && PluginOrderOrder::canView() && !$item->canUpdateOrder()) {
          return self::createTabEntry(__("Item delivered", "order"), self::countForOrder($item));
       }
    }
@@ -930,7 +342,7 @@ class PluginOrderReception extends CommonDBChild {
    public static function displayTabContentForItem(CommonGLPI $item, $tabnum = 1, $withtemplate = 0) {
       if ($item->getType() == 'PluginOrderOrder') {
          $reception = new self();
-         $reception->showOrderReception($item->getID());
+         $reception->showOrderReception($item);
       }
 
       return true;

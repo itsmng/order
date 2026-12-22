@@ -32,9 +32,18 @@ include ("../../../inc/includes.php");
 $item = new PluginOrderOrder_Item();
 
 if (isset($_POST['update'])) {
-   $item->update($_POST);
-   $item->updatePrices($_POST['id']);
-   Html::redirect($_SERVER['HTTP_REFERER']);
+   $order = new PluginOrderOrder();
+   if (!$item->getFromDB($_POST['id']) || !$order->can($item->fields['plugin_order_orders_id'], UPDATE)
+       || $order->isCanceled() || $order->isDeleted()) {
+      Html::displayRightError();
+   }
+   $ok = $order->canUpdateOrder()
+      ? $item->saveLine($_POST)
+      : $item->update(['id' => $item->getID(), 'comment' => $_POST['comment']]);
+   if (!$ok) {
+      Session::addMessageAfterRedirect(__('Invalid value', 'order'), false, ERROR);
+   }
+   Html::back();
 }
 
 Html::header(__("Orders management", "order"),

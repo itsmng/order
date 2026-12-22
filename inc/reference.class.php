@@ -300,7 +300,7 @@ class PluginOrderReference extends CommonDBTM {
          return false;
       }
 
-      if (!$input["itemtype"]) {
+      if (!in_array($input['itemtype'] ?? '', PluginOrderOrder_Item::getClasses(true), true)) {
          Session::addMessageAfterRedirect(__("Cannot create reference without a type", "order"), false, ERROR);
          return false;
       }
@@ -329,7 +329,7 @@ class PluginOrderReference extends CommonDBTM {
 
    public function referenceInUse() {
       $number = countElementsInTable("glpi_plugin_order_orders_items",
-                                     ['plugin_order_references_id' => $this->fields["id"] ?? '']);
+                                     ['plugin_order_references_id' => $this->fields["id"] ?? 0, 'itemtype' => ['<>', PluginOrderReferenceFree::class]]);
       if ($number > 0) {
          return true;
       } else {
@@ -340,6 +340,7 @@ class PluginOrderReference extends CommonDBTM {
 
    public function getReceptionReferenceLink($data) {
       $link = Toolbox::getItemTypeFormURL($this->getType());
+      $data['name'] = PluginOrderLineTable::escape($data['name']);
 
       if (self::canView()) {
          return "<a href=\"".$link."?id=".$data["id"]."\">".$data["name"]."</a>";
@@ -410,45 +411,23 @@ class PluginOrderReference extends CommonDBTM {
 
 
    public function checkIfTemplateExistsInEntity($detailID, $itemtype, $entity) {
-      global $DB;
-
-      $table = self::getTable();
-      $query = "SELECT ref.`templates_id`
-                FROM `glpi_plugin_order_orders_items` item, `$table` ref
-                WHERE item.`plugin_order_references_id` = ref.`id`
-                AND item.`id` = '$detailID';";
-      $result = $DB->query($query);
-
-      if (!$DB->numrows($result)) {
+      $line = new PluginOrderOrder_Item();
+      $reference = new self();
+      $item = getItemForItemtype($itemtype);
+      if (!$line->getFromDB($detailID) || !$reference->getFromDB($line->fields['plugin_order_references_id'])
+          || !$item || !$reference->fields['templates_id'] || !$item->getFromDB($reference->fields['templates_id'])
+          || !$item->isTemplate()) {
          return 0;
-      } else {
-         $item = new $itemtype();
-         $item->getFromDB($DB->result($result, 0, "templates_id"));
-         if ($item->getField('entities_id') == $entity
-               || ($item->maybeRecursive()
-               && $item->fields['is_recursive']
-               && Session::haveAccessToEntity($entity, true))) {
-            return $item->getField('id');
-         } else {
-            //Workaround when templates are not recursive (ie computers, monitors, etc.)
-            //If templates have the same name in several entities : search for a template with
-            //the same name
-            if ($item->getField('template_name') != NOT_AVAILABLE) {
-               $query = "SELECT `id` FROM `".$item->getTable()."`
-                         WHERE `entities_id`='$entity'
-                            AND `template_name`='".$item->fields['template_name']."'
-                               AND `is_template`='1'";
-               $result_template = $DB->query($query);
-               if ($DB->numrows($result_template) >= 1) {
-                  return $DB->result($result_template, 0, "id");
-               } else {
-                  return 0;
-               }
-            } else {
-               return 0;
-            }
-         }
       }
+      if ($item->getEntityID() == $entity
+          || ($item->isRecursive() && in_array($entity, getSonsOf('glpi_entities', $item->getEntityID())))) {
+         return $item->getID();
+      }
+      // A non-recursive template may have an equivalent in the destination entity.
+      $matches = $item->find([
+         'entities_id' => $entity, 'template_name' => $item->fields['template_name'], 'is_template' => 1,
+      ], 'id', 1);
+      return array_key_first($matches) ?? 0;
    }
 
 
@@ -471,7 +450,7 @@ class PluginOrderReference extends CommonDBTM {
 
       $types = PluginOrderOrder_Item::getClasses();
 
-      echo "<select name='".$p['myname']."' id='".$p['myname']."' class='form-control'>";
+      echo "<select name='".$p['myname']."' id='".$p['myname']."' class='form-select'>";
       echo "<option value='0' selected>".Dropdown::EMPTY_VALUE."</option>\n";
 
       if ($p['filter']) {
@@ -537,7 +516,7 @@ class PluginOrderReference extends CommonDBTM {
    public function showForm($id, $options = []) {
       global $DB;
 
-      $reference_in_use = !$id ? false : $this->referenceInUse();
+      $this->initForm($id, $options);
 
       if (!isset($options['item']) || empty($options['item'])) {
          $options['item'] = $this->fields["itemtype"] ?? '';
@@ -546,20 +525,22 @@ class PluginOrderReference extends CommonDBTM {
       $form = [
         'action'     => $this->getFormURL(),
         'buttons'    => [
-            [
+            ($this->isNewID($id) ? self::canCreate() : !$this->isDeleted() && $this->can($id, UPDATE)) ? [
                 'name'  => $this->isNewID($id) ? 'add' : 'update',
                 'class' => 'btn btn-secondary',
                 'value' => $this->isNewID($id) ? _sx('button', 'Add') : _sx('button', 'Save'),
-            ],
-            $this->canDelete() && !$this->isNewID($id) && !$this->isDeleted() ? [
-                'name'  => __('Delete'),
-                'class' => 'btn btn-danger',
-                'value' => _sx('button', 'Delete'),
             ] : [],
-            $this->canPurge() && !$this->isNewID($id) && $this->isDeleted() ? [
-                'name'  => __('Purge'),
+            $this->canDelete() && !$this->isNewID($id) && !$this->isDeleted() ? [
+                'name'  => 'delete',
                 'class' => 'btn btn-danger',
-                'value' => _sx('button', 'Purge'),
+                'value' => __s('Delete'),
+            ] : [],
+            $this->canDelete() && !$this->isNewID($id) && $this->isDeleted()
+               ? ['name' => 'restore', 'value' => __('Restore'), 'class' => 'btn btn-secondary'] : [],
+            $this->canPurge() && !$this->isNewID($id) && $this->isDeleted() ? [
+                'name'  => 'purge',
+                'class' => 'btn btn-danger',
+                'value' => __s('Purge'),
             ] : [],
         ],
         'content'    => [
@@ -623,7 +604,7 @@ class PluginOrderReference extends CommonDBTM {
                    __('Type') => [
                        'content' => (function() use ($options) {
                            ob_start();
-                           echo "<span id='show_types_id'>";
+                           echo "<span class='order-dropdown' id='show_types_id'>";
                            if ($options['item']) {
                               $itemtypeclass = $options['item']."Type";
                               if (class_exists($itemtypeclass)) {
@@ -644,7 +625,7 @@ class PluginOrderReference extends CommonDBTM {
                    __('Model') => [
                        'content' => (function() use ($options) {
                            ob_start();
-                           echo "<span id='show_models_id'>";
+                           echo "<span class='order-dropdown' id='show_models_id'>";
                            if ($options['item']) {
                               if (class_exists($options['item']."Model")) {
                                  Dropdown::show($options['item']."Model", [
@@ -660,7 +641,7 @@ class PluginOrderReference extends CommonDBTM {
                    __('Template name') => [
                        'content' => (function() use ($options, $DB) {
                            ob_start();
-                           echo "<span id='show_templates_id'>";
+                           echo "<span class='order-dropdown' id='show_templates_id'>";
                            if (!empty($options['item'])
                                && $DB->fieldExists($options['item']::getTable(), 'is_template')) {
                               $this->dropdownTemplate('templates_id', $this->fields['entities_id'],
@@ -703,11 +684,11 @@ class PluginOrderReference extends CommonDBTM {
             $item = new $itemtype();
 
             $condition = [];
-            if (class_exists($itemtype."Type", false) && $types_id != 0) {
+            if (class_exists($itemtype."Type") && $types_id != 0) {
                $fk = getForeignKeyFieldForTable(getTableForItemType($itemtype."Type"));
                $condition[$fk] = $types_id;
             }
-            if (class_exists($itemtype."Model", false) && $models_id != 0) {
+            if (class_exists($itemtype."Model") && $models_id != 0) {
                $fk = getForeignKeyFieldForTable(getTableForItemType($itemtype."Model"));
                $condition[$fk] = $models_id;
             }
@@ -746,57 +727,21 @@ class PluginOrderReference extends CommonDBTM {
 
    public function showOrders($ref) {
       global $DB;
-
       $order = new PluginOrderOrder();
-      $query = "SELECT `glpi_plugin_order_orders_items`.*
-                FROM `glpi_plugin_order_orders_items`
-                LEFT JOIN `glpi_plugin_order_references`
-                   ON (`glpi_plugin_order_references`.`id` = `glpi_plugin_order_orders_items`.`plugin_order_references_id`)
-                WHERE `plugin_order_references_id` = '".$ref->getID()."'";
-      $query .= getEntitiesRestrictRequest(" AND ", "glpi_plugin_order_references", "entities_id", $ref->fields["entities_id"], true);
-      $query .= " GROUP BY `glpi_plugin_order_orders_items`.`plugin_order_orders_id`
-               ORDER BY `entities_id`, `name` ";
-
-      $result = $DB->query($query);
-      $nb     = $DB->numrows($result);
-
-      echo "<div class='center'>";
-      if ($nb) {
-         if (isset($_REQUEST["start"])) {
-            $start = $_REQUEST["start"];
-         } else {
-            $start = 0;
+      $rows = [];
+      foreach ($DB->request([
+         'SELECT' => ['plugin_order_orders_id'], 'FROM' => PluginOrderOrder_Item::getTable(),
+         'WHERE' => ['plugin_order_references_id' => $ref->getID(), 'itemtype' => ['<>', PluginOrderReferenceFree::class]],
+         'GROUPBY' => ['plugin_order_orders_id'],
+      ]) as $line) {
+         if ($order->can($line['plugin_order_orders_id'], READ)) {
+            $rows[] = [$order->getLink(), PluginOrderLineTable::escape(Dropdown::getDropdownName('glpi_entities', $order->getEntityID()))];
          }
-         $query_limit = $query." LIMIT ".intval($start).",".intval($_SESSION['glpilist_limit']);
-
-         Html::printAjaxPager(__("Linked orders", "order"), $start, $nb);
-         echo "<table class='tab_cadre_fixe'>";
-         echo "<tr>";
-         echo "<th>".__("Name")."</a></th>";
-         echo "<th>".__("Entity")."</th>";
-         echo "</tr>";
-
-         foreach ($DB->request($query_limit) as $data) {
-            echo "<tr class='tab_bg_1' align='center'>";
-            echo "<td>";
-            $order->getFromDB($data['plugin_order_orders_id']);
-            echo $order->getLink(PluginOrderOrder::canView());
-            echo "</td>";
-
-            echo "<td>";
-            echo Dropdown::getDropdownName("glpi_entities", $order->fields["entities_id"]);
-            echo "</td>";
-
-            echo "</tr>";
-         }
-         echo "</table>";
-      } else {
-         echo "<table class='tab_cadre_fixe'>";
-         echo "<tr class='tab_bg_1'><td class='center'>".__("No item to display")."</td></tr>";
-         echo "</table>";
       }
-
-      echo "</div>";
+      renderTwigTemplate('table.twig', [
+         'fields' => [__('Name'), __('Entity')], 'values' => $rows,
+         'itemtype' => 'orderReferenceOrders', 'pageSize' => (int)($_SESSION['glpilist_limit'] ?? 15),
+      ]);
    }
 
 
@@ -880,15 +825,12 @@ class PluginOrderReference extends CommonDBTM {
    static function showMassiveActionsSubForm(MassiveAction $ma) {
       switch ($ma->getAction()) {
          case 'transfert':
-            Entity::dropdown();
+            Dropdown::show(Entity::class);
             echo "&nbsp;".
                   Html::submit(_x('button', 'Post'), ['name' => 'massiveaction']);
             return true;
          case 'copy_reference':
-            //useless ?
-            echo "&nbsp;<input type=\"submit\" name=\"massiveaction\" class=\"submit\" value=\"" .
-                     _sx('button', 'Post')."\" >";
-            return true;
+            return false;
       }
       return "";
    }

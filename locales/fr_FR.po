@@ -75,11 +75,11 @@ msgstr "Type de facture"
 #: hook.php:148 inc/order_item.class.php:366 inc/order_item.class.php:474
 #: inc/order_item.class.php:795 inc/analyticnature.class.php:40
 msgid "Analytic nature"
-msgstr ""
+msgstr "Nature analytique"
 
 #: hook.php:149 inc/accountsection.class.php:65 inc/order.class.php:1136
 msgid "Account section"
-msgstr ""
+msgstr "Section comptable"
 
 #: hook.php:150 front/order.form.php:417 front/preference.form.php:43
 #: front/order.php:33 front/menu.php:63 front/config.form.php:41
@@ -246,7 +246,7 @@ msgstr "Utiliser cette signature"
 
 #: inc/referencefree.class.php:39
 msgid "Reference free"
-msgstr ""
+msgstr "Référence hors catalogue"
 
 #: inc/order_supplier.class.php:293
 msgid "Delivery statistics"
@@ -295,7 +295,7 @@ msgstr "Note globale du fournisseur"
 
 #: inc/surveysupplier.class.php:348
 msgid "Average mark up to 5 (X points / 5)"
-msgstr ""
+msgstr "Note moyenne sur 5"
 
 #: inc/documentcategory.class.php:39
 msgid "Document category"
@@ -312,7 +312,7 @@ msgstr "Génération du bon de commande"
 #: inc/order.class.php:271 inc/reception.class.php:517
 #: inc/reception.class.php:586
 msgid "Take item delivery"
-msgstr "Réceptionner matériel"
+msgstr "Réceptionner le matériel"
 
 #: inc/order.class.php:272
 msgid "Order validation"
@@ -353,7 +353,7 @@ msgstr "Groupe destinataire"
 
 #: inc/order.class.php:584
 msgid "Account Section"
-msgstr ""
+msgstr "Section comptable"
 
 #: inc/order.class.php:636
 msgid "Validation"
@@ -369,7 +369,7 @@ msgstr "Un numéro de commande est obligatoire !"
 
 #: inc/order.class.php:693 inc/order.class.php:769
 msgid "An account section is mandatory !"
-msgstr ""
+msgstr "La section comptable est obligatoire."
 
 #: inc/order.class.php:700 inc/order.class.php:763
 msgid ""
@@ -400,17 +400,17 @@ msgstr "Remise globale à appliquer aux articles"
 
 #: inc/order.class.php:1306 inc/order.class.php:1895 inc/order.class.php:1993
 msgid "Price tax free"
-msgstr "Prix Total (HT)"
+msgstr "Prix total (HT)"
 
 #: inc/order.class.php:1321 inc/order.class.php:1897
 msgid "Price tax free with postage"
-msgstr "Prix Total + Frais de port (HT)"
+msgstr "Prix total avec frais de port (HT)"
 
 #: inc/order.class.php:1328 inc/order.class.php:1780 inc/order.class.php:1904
 #: inc/order.class.php:1994 inc/order_item.class.php:1029
 #: inc/order_item.class.php:1418
 msgid "Price ATI"
-msgstr "Prix Total (TTC)"
+msgstr "Prix total (TTC)"
 
 #: inc/order.class.php:1559
 msgid "Validation process"
@@ -548,7 +548,7 @@ msgstr "Editeur de la validation"
 
 #: inc/order_item.class.php:99 inc/order_item.class.php:1973
 msgid "Order item"
-msgstr "Element de la commande"
+msgstr "Élément de la commande"
 
 #: inc/order_item.class.php:115 inc/order_item.class.php:369
 #: inc/order_item.class.php:477 inc/order_item.class.php:803
@@ -571,7 +571,7 @@ msgstr "Référence produit fournisseur"
 
 #: inc/order_item.class.php:195
 msgid "Analytic Nature"
-msgstr ""
+msgstr "Nature analytique"
 
 #: inc/order_item.class.php:253
 msgid "Some fields cannont be modified because they belong to an order"
@@ -579,7 +579,7 @@ msgstr "Certains champs ne peuvent-être modifiés : ils proviennent d'une comma
 
 #: inc/order_item.class.php:358
 msgid "Add to the order from the catalog"
-msgstr "Ajouter au panier depuis le catalogue"
+msgstr "Ajouter un article du catalogue"
 
 #: inc/order_item.class.php:364 inc/order_item.class.php:1576
 #: inc/reference_supplier.class.php:250 inc/reference_supplier.class.php:267
@@ -595,15 +595,15 @@ msgstr "Veuillez sélectionner un fournisseur"
 
 #: inc/order_item.class.php:466
 msgid "Add to the order free items"
-msgstr ""
+msgstr "Ajouter un article hors catalogue"
 
 #: inc/order_item.class.php:480
 msgid "Add the reference"
-msgstr ""
+msgstr "Ajouter la référence au catalogue"
 
 #: inc/order_item.class.php:610 inc/order_item.class.php:623
 msgid "An analytic nature is mandatory !"
-msgstr ""
+msgstr "La nature analytique est obligatoire."
 
 #: inc/order_item.class.php:780 inc/order_item.class.php:1562
 #: inc/link.class.php:317 inc/bill.class.php:363 inc/reception.class.php:319
@@ -814,23 +814,23 @@ msgstr "Ne pas afficher les budgets ayant expiré"
 
 #: inc/config.class.php:205
 msgid "Transmit budget change to linked assets"
-msgstr "Transmettre les changements de budget aux assets associés"
+msgstr "Appliquer les changements de budget aux éléments associés"
 
 #: inc/config.class.php:212
 msgid "Display account section on order form"
-msgstr ""
+msgstr "Afficher la section comptable sur la commande"
 
 #: inc/config.class.php:219
 msgid "Set account section as mandatory on order form"
-msgstr ""
+msgstr "Rendre la section comptable obligatoire sur la commande"
 
 #: inc/config.class.php:226
 msgid "Use free references"
-msgstr ""
+msgstr "Autoriser les articles hors catalogue"
 
 #: inc/config.class.php:233
 msgid "Rename documents added in order"
-msgstr ""
+msgstr "Renommer les documents ajoutés à la commande"
 
 #: inc/config.class.php:241
 msgid "Automatic actions when delivery"
@@ -838,11 +838,11 @@ msgstr "Actions automatiques lors de la réception"
 
 #: inc/config.class.php:250
 msgid "Display analytic nature on item form"
-msgstr ""
+msgstr "Afficher la nature analytique sur les lignes de commande"
 
 #: inc/config.class.php:257
 msgid "Set analytic nature as mandatory on item form"
-msgstr ""
+msgstr "Rendre la nature analytique obligatoire sur les lignes de commande"
 
 #: inc/config.class.php:264 inc/reception.class.php:561
 msgid "Enable automatic generation"
@@ -954,3 +954,16 @@ msgstr "En cours de paiement"
 #: inc/billstate.class.php:92
 msgid "Not paid"
 msgstr "Non payée"
+
+#: inc/order.class.php
+msgid "Budget already used"
+msgstr "Budget déjà utilisé"
+
+#: inc/reference_supplier.class.php
+#, php-format
+msgid "Supplier for the reference \"%1$s\""
+msgstr "Fournisseur de la référence « %1$s »"
+
+#: front/order.form.php front/order_item.form.php
+msgid "Invalid value"
+msgstr "Valeur incorrecte"

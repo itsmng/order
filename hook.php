@@ -41,12 +41,9 @@ function plugin_order_install() {
       }
    }
 
-   echo "<center>";
-   echo "<table class='tab_cadre_fixe'>";
-   echo "<tr><th>".__("Plugin installation or upgrade", "order")."<th></tr>";
-
-   echo "<tr class='tab_bg_1'>";
-   echo "<td align='center'>";
+   if (PHP_SAPI !== 'cli') {
+      echo "<h2 class='h5'>".__("Plugin installation or upgrade", "order")."</h2>";
+   }
 
    $migration = new Migration(PLUGIN_ORDER_VERSION);
    $classes = ['PluginOrderConfig', 'PluginOrderBillState', 'PluginOrderBillType',
@@ -70,11 +67,6 @@ function plugin_order_install() {
          }
       }
    }
-
-   echo "</td>";
-   echo "</tr>";
-   echo "</table>";
-   echo "</center>";
 
    //Create directories for the plugin's files
    $directories = [PLUGIN_ORDER_TEMPLATE_DIR        => 'templates',

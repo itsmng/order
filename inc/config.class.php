@@ -121,13 +121,13 @@ class PluginOrderConfig extends CommonDBTM {
                         'type' => 'checkbox',
                         'name' => 'use_validation',
                         'value' => $this->fields["use_validation"],
-                        'label' => __('Enable validation process', 'order'),
+                        'label' => __('Use validation process', 'order'),
                     ],
                     __('Order generation in ODT', 'order') => [
                         'type' => 'checkbox',
                         'name' => 'generate_order_pdf',
                         'value' => $this->fields["generate_order_pdf"],
-                        'label' => __('Generate order PDF', 'order'),
+                        'label' => __('Order generation in ODT', 'order'),
                     ],
                     __('Activate suppliers quality satisfaction', 'order') => [
                         'type' => 'checkbox',
@@ -268,23 +268,18 @@ class PluginOrderConfig extends CommonDBTM {
                     ] : [],
                  ]
             ],
-            __('Ticket') => $this->canGenerateTicket() ? [
+            __('Ticket') => [
                'visible'  => true,
                'inputs' => [
-                  '' => [
-                     'content' => '<h3>' . __('Ticket') . '</h3>',
-                     'col_lg' => 12,
-                     'col_md' => 12,
-                  ],
-                  __('Ticket template', 'order') => [
-                     'type' => 'dropdown',
+                  TicketTemplate::getTypeName(1) => [
+                     'type' => 'select',
                      'name' => 'tickettemplates_id_delivery',
                      'itemtype' => TicketTemplate::class,
                      'value' => $this->fields["tickettemplates_id_delivery"],
                   ],
                ]
-            ] : [],
-            __('Order Lifecycle', 'order') => [
+            ],
+            __('Order lifecycle', 'order') => [
                'visible'  => true,
                'inputs' => [
                   __('State before validation', 'order') => [

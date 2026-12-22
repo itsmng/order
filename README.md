@@ -8,6 +8,20 @@ This plugin allows you to manage order management within ITSM-ng:
 - Order management (with approval workflow)
 - Budgets management
 
+## ITSM-NG compatibility
+
+Use the `latest` branch with ITSM-NG 2.x. The `stable` branch retains the legacy interface for ITSM-NG 1.x.
+
+## Testing the order workflow
+
+Install and activate Order on a disposable ITSM-NG database with the default administrator and Super-Admin profile. From the ITSM-NG root, set the database name to match that installation and run
+
+```sh
+ITSM_ORDER_TEST_DB=order_test php plugins/order/tests/order_workflow.php
+```
+
+The test covers order lines, deliveries, invoices and supplier relations. It rolls back its fixture data.
+
 ## Contributing
 
 * Open a ticket for each bug/feature so it can be discussed

@@ -194,6 +194,17 @@ class PluginOrderNotificationTargetOrder extends NotificationTarget {
    }
 
 
+   private static function linkMailTemplate($notificationId, $templateId): void {
+      $association = [
+         'notifications_id' => $notificationId,
+         'mode' => Notification_NotificationTemplate::MODE_MAIL,
+         'notificationtemplates_id' => $templateId,
+      ];
+      if ($notificationId && $templateId && !countElementsInTable(Notification_NotificationTemplate::getTable(), $association)) {
+         (new Notification_NotificationTemplate())->add($association);
+      }
+   }
+
    public static function install(Migration $migration) {
       global $DB;
 
@@ -202,7 +213,6 @@ class PluginOrderNotificationTargetOrder extends NotificationTarget {
       $template     = new NotificationTemplate();
       $translation  = new NotificationTemplateTranslation();
       $notification = new Notification();
-      $n_n_template = new Notification_NotificationTemplate();
 
       $templates_id = false;
       $query_id     = "SELECT `id`
@@ -276,13 +286,7 @@ class PluginOrderNotificationTargetOrder extends NotificationTarget {
                   'date_mod'                 => $_SESSION['glpi_currenttime'],
                ]);
 
-               $n_n_template->add(
-                  [
-                     'notifications_id'         => $notification_id,
-                     'mode'                     => Notification_NotificationTemplate::MODE_MAIL,
-                     'notificationtemplates_id' => $templates_id,
-                  ]
-               );
+               self::linkMailTemplate($notification_id, $templates_id);
             }
          }
       }
@@ -344,13 +348,7 @@ class PluginOrderNotificationTargetOrder extends NotificationTarget {
                   'date_mod'                 => $_SESSION['glpi_currenttime'],
                ]);
 
-               $n_n_template->add(
-                  [
-                     'notifications_id'         => $notification_id,
-                     'mode'                     => Notification_NotificationTemplate::MODE_MAIL,
-                     'notificationtemplates_id' => $templates_id,
-                  ]
-               );
+               self::linkMailTemplate($notification_id, $templates_id);
             }
          }
       }
@@ -410,13 +408,7 @@ class PluginOrderNotificationTargetOrder extends NotificationTarget {
                   'date_mod'                 => $_SESSION['glpi_currenttime'],
                ]);
 
-               $n_n_template->add(
-                  [
-                     'notifications_id'         => $notification_id,
-                     'mode'                     => Notification_NotificationTemplate::MODE_MAIL,
-                     'notificationtemplates_id' => $templates_id,
-                  ]
-               );
+               self::linkMailTemplate($notification_id, $templates_id);
             }
          }
       }

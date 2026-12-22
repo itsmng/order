@@ -43,6 +43,10 @@ if (!isset($_GET["plugin_order_orders_id"])) {
 $supplier = new PluginOrderOrder_Supplier();
 $order    = new PluginOrderOrder();
 
+if (isset($_POST['add']) || isset($_POST['update'])) {
+   $supplier->checkSupplierForm($_POST);
+}
+
 if (isset($_POST["add"])) {
    if (PluginOrderOrder_Supplier::canCreate()) {
       if (isset($_POST["plugin_order_orders_id"]) && $_POST["plugin_order_orders_id"] > 0) {
@@ -54,17 +58,6 @@ if (isset($_POST["add"])) {
             if ($_POST["num_order"]) {
                $new_value .= " - ".__("Order number")." : ".$_POST["num_order"];
             }
-            $order->addHistory('PluginOrderOrder', "", $new_value, $_POST["plugin_order_orders_id"]);
-         }
-      }
-   }
-   Html::back();
-
-} else if (isset($_POST["delete"])) {
-   if (PluginOrderOrder_Supplier::canCreate()) {
-      foreach ($_POST["check"] as $ID => $value) {
-         if ($supplier->delete(["id" => $ID], 0, 0)) {
-            $new_value = __("Delete", "order")." ".__("Supplier Detail", "order")." : ".$ID;
             $order->addHistory('PluginOrderOrder', "", $new_value, $_POST["plugin_order_orders_id"]);
          }
       }

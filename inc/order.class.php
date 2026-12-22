@@ -190,25 +190,10 @@ class PluginOrderOrder extends CommonDBTM {
    public function canValidateOrder() {
       $config = PluginOrderConfig::getConfig();
 
-      //If no validation process -> can validate if order is in draft state
       if (!$config->useValidation()) {
-         return $this->isDraft();
-      } else {
-         //Validation process is used
-
-         //If order is canceled, cannot validate !
-         if ($this->isCanceled()) {
-            return false;
-         }
-
-         //If no right to validate
-         if (!self::canValidate()) {
-            return false;
-         } else {
-            return $this->isDraft()
-                   || $this->isWaitingForApproval();
-         }
+         return $this->isDraft() && (self::canCreate() || self::canUpdate() || self::canValidate());
       }
+      return self::canValidate() && ($this->isDraft() || $this->isWaitingForApproval());
    }
 
 
@@ -227,13 +212,13 @@ class PluginOrderOrder extends CommonDBTM {
       if (!$config->useValidation()) {
          return false;
       } else {
-         return $this->isDraft();
+         return self::canCreate() && $this->isDraft();
       }
    }
 
 
    public function canCancelValidationRequest() {
-      return $this->isWaitingForApproval();
+      return self::canCancel() && $this->isWaitingForApproval();
    }
 
 
@@ -255,12 +240,11 @@ class PluginOrderOrder extends CommonDBTM {
 
 
    public function canDisplayValidationTab() {
-      return self::canCreate()
-             && $this->canValidateOrder()
-                || $this->canCancelOrder()
-                || $this->canUndoValidation()
-                || $this->canCancelValidationRequest()
-                || $this->canDoValidationRequest();
+      return $this->canValidateOrder()
+          || $this->canCancelOrder()
+          || $this->canUndoValidation()
+          || $this->canCancelValidationRequest()
+          || $this->canDoValidationRequest();
    }
 
 
@@ -449,7 +433,7 @@ class PluginOrderOrder extends CommonDBTM {
          'id'            => 13,
          'table'         => self::getTable(),
          'field'         => 'deliverydate',
-         'name'          => __('Delivery due date'),
+         'name'          => __('Delivery date'),
          'datatype'      => 'date',
          'checktype'     => 'date',
          'displaytype'   => 'date',
@@ -634,11 +618,7 @@ class PluginOrderOrder extends CommonDBTM {
          case __CLASS__:
             $ong    = [];
             $config = PluginOrderConfig::getConfig();
-            if (Session::haveRightsOr("plugin_order_order", [
-                                       self::RIGHT_VALIDATION,
-                                       self::RIGHT_CANCEL,
-                                       self::RIGHT_UNDO_VALIDATION
-                                     ])) {
+            if ($item->canDisplayValidationTab()) {
                $ong[1] = __("Validation", "order");
             }
             if ($config->canGenerateOrderPDF()
@@ -695,7 +675,7 @@ class PluginOrderOrder extends CommonDBTM {
          }
 
          $config = PluginOrderConfig::getConfig();
-         if ($config->isAccountSectionDisplayed() && $config->isAccountSectionMandatory() && $input["plugin_order_accountsections_id"] == 0) {
+         if ($config->isAccountSectionDisplayed() && $config->isAccountSectionMandatory() && ($input["plugin_order_accountsections_id"] ?? $this->fields["plugin_order_accountsections_id"] ?? 0) == 0) {
             Session::addMessageAfterRedirect(__("An account section is mandatory !", "order"), false, ERROR);
             return [];
          }
@@ -769,7 +749,8 @@ class PluginOrderOrder extends CommonDBTM {
       }
 
       $config = PluginOrderConfig::getConfig();
-      if ($config->isAccountSectionDisplayed() && $config->isAccountSectionMandatory() && $input["plugin_order_accountsections_id"] == 0) {
+      if (isset($input['plugin_order_accountsections_id']) && !$input['plugin_order_accountsections_id']
+          && $config->isAccountSectionDisplayed() && $config->isAccountSectionMandatory()) {
          Session::addMessageAfterRedirect(__("An account section is mandatory !", "order"), false, ERROR);
          return [];
       }
@@ -808,6 +789,7 @@ class PluginOrderOrder extends CommonDBTM {
 
 
    public function showForm ($ID, $options = []) {
+      $this->initForm($ID, $options);
       $config = PluginOrderConfig::getConfig();
       if (!$config->isConfigured()) {
 
@@ -821,21 +803,9 @@ class PluginOrderOrder extends CommonDBTM {
          return;
       }
 
-      if (isset($options['withtemplate']) && $options['withtemplate'] == 2) {
-         $template   = "newcomp";
-         $datestring = sprintf(__('Created on %s'), Html::convDateTime($_SESSION["glpi_currenttime"]));
-      } else if (isset($options['withtemplate']) && $options['withtemplate'] == 1) {
-         $template   = "newtemplate";
-         $datestring = sprintf(__('Created on %s'), Html::convDateTime($_SESSION["glpi_currenttime"]));
-      } else {
-         $template   = false;
-         $datestring = sprintf(__('Last update on %s'), Html::convDateTime($this->fields["date_mod"]));
-      }
-
-      $canedit            = $this->canUpdateOrder() && $this->canUpdate() && !$this->isCanceled();
-      $cancancel          = self::canCancel() && $this->can($ID, UPDATE) && $this->isCanceled();
-      $options['canedit'] = $canedit;
-      $options['candel']  = $cancancel;
+      $template = (int)($options['withtemplate'] ?? 0);
+      $creating = $this->isNewID($ID) || $template === 2;
+      $canedit = $creating ? self::canCreate() : ($this->canUpdateOrder() && $this->can($ID, UPDATE) && !$this->isDeleted());
 
       if ($template) {
          $this->fields['order_date'] = null;
@@ -846,37 +816,33 @@ class PluginOrderOrder extends CommonDBTM {
          self::displayAlertOverBudget(self::isOverBudget($ID));
       }
 
-      if (!$this->getID()) {
+      if ($creating) {
          $state = $config->getDraftState();
       } else {
          $state = $this->fields["plugin_order_orderstates_id"];
       }
 
+      $prices = (new PluginOrderOrder_Item())->getAllPrices((int)$ID);
+      $tax = new PluginOrderOrderTax();
+      $tax->getFromDB($this->fields['plugin_order_ordertaxes_id']);
+      $postage = (float)$this->fields['port_price'];
+      $vat = ($prices['priceTVA'] ?? 0) + $postage * $tax->getRate() / 100;
+      $net = ($prices['priceHT'] ?? 0) + $postage;
       $form = [
-         'action'      => $this->getFormURL(),
-         'buttons'     => [
+         'action' => $this->getFormURL(),
+         'buttons' => [
             $canedit ? [
-                'name'  => $this->isNewID($ID) ? 'add' : 'update',
-                'value' => $this->isNewID($ID) ? __('Add') : __('Update'),
-                'class' => 'btn btn-secondary',
-            ] : [],
-            !$this->isNewID($ID) && !$this->isDeleted() && $this->canDelete() ? [
-               'name'  => 'delete',
-               'value' => __('Delete'),
+               'name' => $creating ? 'add' : 'update',
+               'value' => $creating ? __('Add') : __('Update'),
                'class' => 'btn btn-secondary',
             ] : [],
-         ] + (!$this->isNewId($ID) && $this->isDeleted() ? [
-            [
-               'name'  => 'restore',
-               'value' => __('Restore'),
-               'class' => 'btn btn-secondary',
-            ],
-            $this->canPurge() ? [
-               'name'  => 'purge',
-               'value' => __('Purge'),
-               'class' => 'btn btn-secondary',
-            ] : [],
-         ] : []),
+            !$creating && !$this->isDeleted() && self::canDelete()
+               ? ['name' => 'delete', 'value' => __('Delete'), 'class' => 'btn btn-danger'] : [],
+            !$creating && $this->isDeleted() && self::canDelete()
+               ? ['name' => 'restore', 'value' => __('Restore'), 'class' => 'btn btn-secondary'] : [],
+            !$creating && $this->isDeleted() && self::canPurge()
+               ? ['name' => 'purge', 'value' => __('Purge'), 'class' => 'btn btn-danger'] : [],
+         ],
          'content'     => [
             $this->getTypeName(1) => [
                 'visible'   => true,
@@ -912,13 +878,8 @@ class PluginOrderOrder extends CommonDBTM {
                    ] : [
                       'content' => Dropdown::getDropdownName("glpi_plugin_order_ordertypes", $this->fields['plugin_order_ordertypes_id']),
                    ],
-                   __('Order status', 'order') => $canedit ? [
-                      'type'  => 'select',
-                      'itemtype' => PluginOrderOrderState::class,
-                      'name'  => 'plugin_order_orderstates_id',
-                      'value' => $state,
-                   ] : [
-                      'content' => Dropdown::getDropdownName("glpi_plugin_order_orderstates", $this->getState()),
+                   __('Order status', 'order') => [
+                      'content' => PluginOrderLineTable::escape(Dropdown::getDropdownName(PluginOrderOrderState::getTable(), $state)),
                    ],
                    __('Budget') => $canedit ? [
                       'type'  => 'select',
@@ -970,15 +931,11 @@ class PluginOrderOrder extends CommonDBTM {
                       'entity' => $this->fields['entities_id'],
                       'hooks' => [
                          'change' => <<<JS
-                            $.ajax({
-                               url: '../ajax/dropdownSupplier.php',
-                               data: {
-                                  suppliers_id: jQuery(this).val(),
-                                  fieldname: 'contacts_id'
-                               },
-                               success: function(data) {
-                                  jQuery('#show_contacts_id').html(data);
-                               }
+                            const target = $('#show_contacts_id');
+                            const supplier = this.value;
+                            target.empty();
+                            $.post('../ajax/dropdownSupplier.php', {suppliers_id: supplier}, data => {
+                               if (this.value === supplier) target.html(data);
                             });
                          JS,
                       ],
@@ -1002,10 +959,8 @@ class PluginOrderOrder extends CommonDBTM {
                       'content' => Html::formatNumber($this->fields['port_price']),
                    ],
                    __('Contact') => $canedit ? [
-                      'type'  => 'select',
-                      'name'  => 'contacts_id',
-                      'itemtype' => Contact::class,
-                      'value' => $this->fields['contacts_id'],
+                      'content' => "<div id='show_contacts_id' class='w-100'>"
+                         .self::contacts((int)$this->fields['suppliers_id'], (int)$this->fields['contacts_id'])."</div>",
                    ] : [
                       'content' => Dropdown::getDropdownName("glpi_contacts", $this->fields['contacts_id']),
                    ],
@@ -1025,28 +980,17 @@ class PluginOrderOrder extends CommonDBTM {
                    ] : [
                       'content' => Dropdown::getYesNo($this->fields['is_helpdesk_visible']),
                    ],
-                   __('Estimated due date') => $canedit ? [
+                   __('Estimated due date', 'order') => $canedit ? [
                       'type'  => 'date',
                       'name'  => 'duedate',
                       'value' => $this->fields['duedate'] ?? '',
                    ] : [
                       'content' => Html::convDate($this->fields['duedate']),
                    ],
-                   '' => [
-                      'content' => (function() {
-                         $return = '';
-                         if ($this->isDelivered() && $this->fields['deliverydate']) {
-                            $return .= Html::convDate($this->fields['deliverydate']);
-                         }
-                         if ($this->shouldBeAlreadyDelivered()) {
-                            $return .= "<br/><span class='red'>".__("Due date overtaken", "order")."</span>";
-                         }
-                         if ($this->isDelivered() && $this->fields['deliverydate']) {
-                            $return .= "<br/>".Html::convDate($this->fields['deliverydate'])."</span>";
-                         }
-                         return $return;
-                      })()
-                   ],
+                   __('Delivery date') => $this->isDelivered()
+                      ? ['content' => Html::convDate($this->fields['deliverydate'])]
+                      : ($this->shouldBeAlreadyDelivered()
+                         ? ['content' => "<span class='text-danger'>".__('Due date overtaken', 'order')."</span>"] : []),
                    __('Global discount to apply to items',  'order') => $canedit ? [
                       'type'  => 'number',
                       'name'  => 'global_discount',
@@ -1062,8 +1006,10 @@ class PluginOrderOrder extends CommonDBTM {
                       'type'  => 'textarea',
                       'name'  => 'comment',
                       'value' => $this->fields['comment'],
+                      'col_md' => 12, 'col_lg' => 12,
                    ] : [
                       'content' => $this->fields['comment'],
+                      'col_md' => 12, 'col_lg' => 12,
                    ],
                 ],
             ],
@@ -1091,111 +1037,77 @@ class PluginOrderOrder extends CommonDBTM {
                 'visible'   => true,
                 'inputs'    => [
                    __('Author') => $canedit ? [
-                      'type'  => 'select',
+                      'type'  => 'select', 'col_lg' => 6,
                       'name'  => 'users_id',
                       'values' => getOptionsForUsers('interface'),
                       'value' => $this->fields['users_id'],
                       'required' => true,
                    ] : [
-                      'content' => (function() {
-                         if ($this->fields['users_id']) {
-                            $user = new User();
-                            $output = formatUserName($this->fields['users_id'], $user->fields['name'],
-                                                     $user->fields['realname'], $user->fields['firstname']);
-                            return $output;
-                         }
-                      })(),
+                      'col_lg' => 6, 'content' => getUserName($this->fields['users_id']),
                    ],
                    __('Author group', 'order') => $canedit ? [
-                      'type'  => 'select',
+                      'type'  => 'select', 'col_lg' => 6,
                       'name'  => 'groups_id',
                       'itemtype' => Group::class,
                       'value' => $this->fields['groups_id'],
                    ] : [
-                      'content' => Dropdown::getDropdownName('glpi_groups', $this->fields['groups_id']),
+                      'col_lg' => 6, 'content' => Dropdown::getDropdownName('glpi_groups', $this->fields['groups_id']),
                    ],
                    __('Recipient') => $canedit ? [
-                      'type'  => 'select',
+                      'type'  => 'select', 'col_lg' => 6,
                       'name'  => 'users_id_delivery',
                       'values' => getOptionsForUsers('all'),
                       'value' => $this->fields['users_id_delivery'],
                       'required' => true,
-                      'hooks' => [
-                         'change' => <<<JS
-                            $.ajax({
-                               url: '../ajax/dropdownSupplier.php',
-                               data: {
-                                  suppliers_id: jQuery(this).val(),
-                                  fieldname: 'contacts_id'
-                               },
-                               success: function(data) {
-                                  jQuery('#show_contacts_id_delivery').html(data);
-                               }
-                            });
-                         JS,
-                      ],
                    ] : [
-                      'content' => (function() {
-                         if ($this->fields['users_id_delivery']) {
-                            $user = new User();
-                            $output = formatUserName($this->fields['users_id'], $user->fields['name'],
-                                                     $user->fields['realname'], $user->fields['firstname']);
-                            return $output;
-                         }
-                      })(),
+                      'col_lg' => 6, 'content' => getUserName($this->fields['users_id_delivery']),
                    ],
                    __('Recipient group', 'order') => $canedit ? [
-                      'type'  => 'select',
+                      'type'  => 'select', 'col_lg' => 6,
                       'name'  => 'groups_id_delivery',
                       'itemtype' => Group::class,
                       'value' => $this->fields['groups_id_delivery'],
                    ] : [
-                      'content' => Dropdown::getDropdownName('glpi_groups', $this->fields['groups_id_delivery']),
+                      'col_lg' => 6, 'content' => Dropdown::getDropdownName('glpi_groups', $this->fields['groups_id_delivery']),
                    ],
                 ],
             ],
             __('Price tax free', 'order') => [
                'visible'   => true,
                'inputs'    => [
-                  __('Price tax free') => $canedit ? [
-                     'type'  => 'number',
-                     'name'  => 'port_price',
-                     'value' => $this->fields['port_price'],
-                  ] : [
-                     'content' => Html::formatNumber($this->fields['port_price']),
-                  ],
-                  __('Price tax free with postage', 'order') => [
-                     'content' => (function() use ($ID) {
-                        $PluginOrderOrder_Item = new PluginOrderOrder_Item();
-                        $prices                = $PluginOrderOrder_Item->getAllPrices($ID);
-
-                        $tax = new PluginOrderOrderTax();
-                        $tax->getFromDB($this->fields["plugin_order_ordertaxes_id"]);
-                        return Html::formatNumber($prices["priceHT"] ?? 0 + intval($this->fields["port_price"]));
-                     })(),
-                  ],
-                  __('Price ATI', 'order') => [
-                     'content' => (function() {
-                        $tax = new PluginOrderOrderTax();
-                        $tax->getFromDB($this->fields["plugin_order_ordertaxes_id"]);
-                        return Html::formatNumber($this->fields["port_price"]);
-                     })(),
-                  ],
-                  __('VAT', 'order') => [
-                     'content' => (function() {
-                        $tax = new PluginOrderOrderTax();
-                        $tax->getFromDB($this->fields["plugin_order_ordertaxes_id"]);
-                        return Html::formatNumber($tax->getRate());
-                     })(),
-                  ],
+                  __('Price tax free', 'order') => ['col_lg' => 3, 'content' => Html::formatNumber($prices['priceHT'] ?? 0)],
+                  __('Price tax free with postage', 'order') => ['col_lg' => 3, 'content' => Html::formatNumber($net)],
+                  __('Price ATI', 'order') => ['col_lg' => 3, 'content' => Html::formatNumber($net + $vat)],
+                  __('VAT', 'order') => ['col_lg' => 3, 'content' => Html::formatNumber($vat)],
                ],
             ],
         ]
       ];
+      $form['content'] = array_filter($form['content']);
       renderTwigForm($form, '', $this->fields);
       return true;
    }
 
+
+   public static function contacts(int $supplier, int $selected = 0): string {
+      global $DB;
+      $values = [0 => Dropdown::EMPTY_VALUE];
+      foreach ($DB->request([
+         'SELECT' => ['glpi_contacts.id', 'glpi_contacts.name', 'glpi_contacts.firstname'],
+         'FROM' => 'glpi_contacts',
+         'INNER JOIN' => ['glpi_contacts_suppliers' => [
+            'FKEY' => ['glpi_contacts' => 'id', 'glpi_contacts_suppliers' => 'contacts_id'],
+         ]],
+         'WHERE' => ['glpi_contacts_suppliers.suppliers_id' => $supplier],
+         'ORDERBY' => ['glpi_contacts.name'],
+      ]) as $contact) {
+         $values[$contact['id']] = formatUserName('', '', $contact['name'], $contact['firstname']);
+      }
+      if ($selected && !isset($values[$selected])) {
+         $values[$selected] = Dropdown::getDropdownName(Contact::getTable(), $selected);
+      }
+      return Dropdown::showFromArray('contacts_id', $values, ['value' => $selected, 'display' => false, 'width' => '100%']);
+   }
 
    public function addStatusLog($orders_id, $status, $comments = '') {
       $changes = Dropdown::getDropdownName("glpi_plugin_order_orderstates", $status);
@@ -1212,6 +1124,9 @@ class PluginOrderOrder extends CommonDBTM {
    public function updateOrderStatus($orders_id, $status, $comments = '') {
       global $CFG_GLPI;
 
+      if (!$this->getFromDB($orders_id)) {
+         return false;
+      }
       $config = PluginOrderConfig::getConfig();
 
       $input["plugin_order_orderstates_id"] = $status;
@@ -1220,9 +1135,13 @@ class PluginOrderOrder extends CommonDBTM {
 
       if (!$this->isDelivered() && $status == $config->getDeliveredState()) {
          $input['deliverydate'] = $_SESSION['glpi_currenttime'];
+      } else if ($this->isDelivered() && ($status == $config->getApprovedState() || $status == $config->getPartiallyDeliveredState())) {
+         $input['deliverydate'] = 'NULL';
       }
 
-      $this->update($input);
+      if (!$this->update($input)) {
+         return false;
+      }
       $this->addStatusLog($orders_id, $status, $comments);
 
       $this->dohistory = true;
@@ -1289,124 +1208,74 @@ class PluginOrderOrder extends CommonDBTM {
 
 
    public function showValidationForm($orders_id) {
-      $this->getFromDB($orders_id);
-
-      echo "<form method='post' name='form' action=\"".Toolbox::getItemTypeFormURL('PluginOrderOrder')."\">";
-      echo "<div align='center'><table class='tab_cadre_fixe'>";
-      echo "<tr class='tab_bg_2'><th colspan='3'>" .
-         __("Validation process", "order")."</th></tr>";
-
-      if ($this->can($orders_id, READ) && $this->canDisplayValidationForm($orders_id)) {
-         if ($this->checkIfDetailExists($orders_id)) {
-            echo "<tr class='tab_bg_1'>";
-            echo "<td valign='top' align='right'>";
-            echo __("Comments").":&nbsp;";
-            echo "</td>";
-            echo "<td valign='top' align='left'>";
-            echo "<textarea cols='40' rows='4' name='comment'></textarea>";
-            echo "</td>";
-
-            echo "<td align='center'>";
-            echo Html::hidden('id', ['value' => $orders_id]);
-
-            $link = "";
-
-            if ($this->canCancelOrder()) {
-               echo "<input type='submit' onclick=\"return confirm('"
-                 .__("Do you really want to cancel this order ? This option is irreversible !", "order")
-                 ."')\" name='cancel_order' value=\"".__("Cancel order", "order")."\" class='submit'>";
-               $link = "<br><br>";
-            }
-
-            if ($this->canValidateOrder()) {
-               echo $link."<input type='submit' name='validate' value=\""
-                 .__("Validate order", "order")."\" class='submit'>";
-               $link = "<br><br>";
-            }
-
-            if ($this->canCancelValidationRequest()) {
-               echo $link."<input type='submit' onclick=\"return confirm('"
-                 .__("Do you want to cancel the validation approval ?", "order")
-                 ."')\" name='cancel_waiting_for_approval' value=\""
-                 .__("Cancel ask for validation", "order")."\" class='submit'>";
-               $link = "<br><br>";
-            }
-
-            if ($this->canDoValidationRequest()) {
-               echo $link."<input type='submit' name='waiting_for_approval' value=\""
-                 .__("Ask for validation", "order")."\" class='submit'>";
-               $link = "<br><br>";
-            }
-
-            if ($this->canUndoValidation()) {
-               echo $link."<input type='submit' onclick=\"return confirm('"
-                 .__("Do you really want to edit the order ?", "order")
-                 ."')\" name='undovalidation' value=\""
-                 .__("Edit order", "order")."\" class='submit'>";
-               $link = "<br><br>";
-            }
-
-            echo "</td>";
-            echo "</tr>";
-         } else {
-            echo "<tr class='tab_bg_2 center'><td>"
-              .__("Thanks to add at least one equipment on your order.", "order")."</td></tr>";
-         }
+      if (!$this->can($orders_id, READ)) {
+         return;
       }
-      echo "</table></div>";
-      Html::closeForm();
-   }
+      if (!$this->checkIfDetailExists($orders_id)) {
+         echo "<p class='alert alert-info'>".__('Thanks to add at least one equipment on your order.', 'order')."</p>";
+         return;
+      }
 
+      $buttons = [];
+      $add = static function ($name, $value, $class, $confirmation = '') use (&$buttons) {
+         $button = ['type' => 'submit', 'name' => $name, 'value' => $value, 'class' => 'btn '.$class];
+         if ($confirmation) {
+            $button['onclick'] = 'return confirm('.json_encode($confirmation, JSON_HEX_APOS | JSON_HEX_QUOT).')';
+         }
+         $buttons[] = $button;
+      };
+      if ($this->canValidateOrder()) {
+         $add('validate', __('Validate order', 'order'), 'btn-primary');
+      }
+      if ($this->canDoValidationRequest()) {
+         $add('waiting_for_approval', __('Ask for validation', 'order'), 'btn-secondary');
+      }
+      if ($this->canCancelValidationRequest()) {
+         $add('cancel_waiting_for_approval', __('Cancel ask for validation', 'order'), 'btn-secondary',
+              __('Do you want to cancel the validation approval ?', 'order'));
+      }
+      if ($this->canUndoValidation()) {
+         $add('undovalidation', __('Edit order', 'order'), 'btn-secondary',
+              __('Do you really want to edit the order ?', 'order'));
+      }
+      if ($this->canCancelOrder()) {
+         $add('cancel_order', __('Cancel order', 'order'), 'btn-danger',
+              __('Do you really want to cancel this order ? This option is irreversible !', 'order'));
+      }
+      if (!$buttons) {
+         echo "<p class='alert alert-info'>".PluginOrderLineTable::escape(
+            Dropdown::getDropdownName(PluginOrderOrderState::getTable(), $this->getState()))."</p>";
+         return;
+      }
+      renderTwigForm([
+         'action' => self::getFormURL(),
+         'content' => [__('Validation process', 'order') => [
+            'visible' => true,
+            'inputs' => [__('Comments') => ['type' => 'textarea', 'name' => 'comment', 'rows' => 3, 'col_md' => 12, 'col_lg' => 12]],
+         ]],
+         'buttons' => $buttons,
+      ], '', ['id' => $orders_id]);
+   }
 
    public function showGenerationForm($ID) {
       global $CFG_GLPI;
-
-      echo "<form action='".Plugin::getWebDir('order')."/front/export.php?id=".$ID
-      ."&display_type=".Search::PDF_OUTPUT_LANDSCAPE."' method=\"GET\" target='_blank'>";
-      echo "<div align=\"center\">";
-      echo "<table class='tab_cadre_fixe'>";
-      echo "<tr><th colspan='2'>".__("Order Generation", "order")."</th></tr>";
-
-      if (PluginOrderPreference::atLeastOneTemplateExists()) {
-         if ($this->getState() > PluginOrderOrderState::DRAFT || $this->canGenerateWithoutValidation()) {
-            $template = PluginOrderPreference::checkPreferenceTemplateValue(Session::getLoginUserID());
-            echo "<tr class='tab_bg_1'>";
-            echo "<td>".__("Use this model", "order")."</td>";
-            echo "<td>";
-            PluginOrderPreference::dropdownFileTemplates($template);
-            echo "</td>";
-            echo "</tr>";
-
-            if (PluginOrderPreference::atLeastOneSignatureExists()) {
-               echo "<tr class='tab_bg_1'>";
-               $signature = PluginOrderPreference::checkPreferenceSignatureValue(Session::getLoginUserID());
-               echo "<td class='center'>".__("Use this sign", "order")."</td>";
-               echo "<td class='center' >";
-               PluginOrderPreference::dropdownFileSignatures($signature);
-               echo "</td>";
-               echo "</tr>";
-            } else {
-               echo Html::hidden('sign', ['value' => 0]);
-            }
-            echo "<tr class='tab_bg_1'>";
-            echo "<td class='center' colspan='2'>";
-            echo Html::hidden('id', ['value' => $ID]);
-            echo "<input type='submit' value=\"".__("Order Generation", "order")."\" class='submit' >";
-            echo "</td>";
-            echo "</tr>";
-         }
-      } else {
-         echo "<tr class='tab_bg_1'>";
-         echo "<td class='center'>";
-         echo "<a href='".$CFG_GLPI['root_doc']."/front/preference.php?forcetab=order_1'>"
-           .__("Thanks to select a model into your preferences", "order")."</a>";
-         echo "</td>";
-         echo "</tr>";
+      if (!PluginOrderPreference::atLeastOneTemplateExists()) {
+         echo "<p class='alert alert-info'><a href='".$CFG_GLPI['root_doc']."/front/preference.php?forcetab=PluginOrderPreference$1'>"
+              .__('Thanks to select a model into your preferences', 'order')."</a></p>";
+         return;
       }
-
-      echo "</table>";
-      echo "</div>";
-      Html::closeForm();
+      if ($this->isDraft() && !self::canGenerateWithoutValidation()) {
+         return;
+      }
+      echo "<form method='get' target='_blank' action='".Plugin::getWebDir('order')."/front/export.php'>";
+      echo Html::hidden('id', ['value' => $ID]);
+      echo Html::hidden('display_type', ['value' => Search::PDF_OUTPUT_LANDSCAPE]);
+      PluginOrderPreference::showSelectors(
+         PluginOrderPreference::checkPreferenceTemplateValue(Session::getLoginUserID()),
+         PluginOrderPreference::checkPreferenceSignatureValue(Session::getLoginUserID())
+      );
+      echo Html::submit(__('Order Generation', 'order'), ['class' => 'btn btn-primary']);
+      echo "</form>";
    }
 
 
@@ -1551,7 +1420,7 @@ class PluginOrderOrder extends CommonDBTM {
             while ($data = $DB->fetchArray($result)) {
                $quantity = $PluginOrderOrder_Item->getTotalQuantityByRefAndDiscount($ID, $data["id"],
                                                                                     $data["price_taxfree"],
-                                                                                    $data["discount"]);
+                                                                                    $data["discount"], true);
 
                $tax = new PluginOrderOrderTax();
                $tax->getFromDB($data["plugin_order_ordertaxes_id"]);
@@ -1706,100 +1575,36 @@ class PluginOrderOrder extends CommonDBTM {
 
 
    public static function showForBudget($budgets_id) {
-      global $DB;
-
-      $table = self::getTable();
-      $query = "SELECT *
-                FROM `$table`
-                WHERE `budgets_id` = '$budgets_id'
-                AND `is_template`='0'
-                ORDER BY `entities_id`, `name` ";
-      $result = $DB->query($query);
-
-      echo "<div class='center'>";
-      if ($nb = $DB->numrows($result)) {
-         $start       = (isset($_REQUEST["start"])) ? $_REQUEST["start"] : 0;
-         $query_limit = $query." LIMIT ".(int) $start.",".(int) $_SESSION['glpilist_limit'];
-
-         Html::printAjaxPager(__("Linked orders", "order"), $start, $nb);
-
-         echo "<table class='tab_cadre_fixe'>";
-         echo "<tr>";
-         echo "<th style='width:15%;'>"._n("Action", "Actions", 2)."</th>";
-         echo "<th>".__("Name")."</th>";
-         echo "<th>".__("Order status", "order")."</th>";
-         echo "<th>".__("Entity")."</th>";
-         echo "<th>".__("Price tax free", "order")."</th>";
-         echo "<th>".__("Price ATI", "order")."</th>";
-         echo "</tr>";
-
-         $total = 0;
-         foreach ($DB->request($query_limit) as $data) {
-            $PluginOrderOrder_Item = new PluginOrderOrder_Item();
-            $prices                = $PluginOrderOrder_Item->getAllPrices($data["id"]);
-
-            $tax = new PluginOrderOrderTax();
-            $tax->getFromDB($data["plugin_order_ordertaxes_id"]);
-
-            $postagewithTVA        = $PluginOrderOrder_Item->getPricesATI(
-               $data["port_price"],
-               $tax->getRate()
-            );
-
-            //if state is cancel do not decremente total already use
-            if ($data['plugin_order_orderstates_id'] < 5) {
-               $total += $prices["priceHT"];
-            }
-            $link   = Toolbox::getItemTypeFormURL(__CLASS__);
-
-            echo "<tr class='tab_bg_1' align='center'>";
-            echo "<td>";
-            echo "<a href=\"".$link."?unlink_order=unlink_order&id=".$data["id"]."\">"
-                 .__("Unlink", "order")."</a>";
-            echo "</td>";
-            echo "<td>";
-
-            if (self::canView()) {
-               echo "<a href=\"".$link."?id=".$data["id"]."\">".$data["name"]."</a>";
-            } else {
-               echo $data["name"];
-            }
-            echo "</td>";
-
-            echo "<td>";
-            echo Dropdown::getDropdownName(PluginOrderOrderState::getTable(),
-                                           $data["plugin_order_orderstates_id"]);
-            echo "</td>";
-
-            echo "<td>";
-            echo Dropdown::getDropdownName("glpi_entities", $data["entities_id"]);
-            echo "</td>";
-
-            echo "<td>";
-            echo Html::formatNumber($prices["priceHT"]);
-            echo "</td>";
-
-            echo "<td>";
-            echo Html::formatNumber($prices["priceTTC"] + $postagewithTVA);
-            echo "</td>";
-
-            echo "</tr>";
-
+      $total = 0;
+      $rows = [];
+      $order = new self();
+      $item = new PluginOrderOrder_Item();
+      foreach ($order->find(['budgets_id' => $budgets_id, 'is_template' => 0], ['entities_id', 'name']) as $id => $data) {
+         if (!$order->can($id, READ)) {
+            continue;
          }
-         echo "</table></div>";
-
-         echo "<br><div class='center'>";
-         echo "<table class='tab_cadre' width='15%'>";
-         echo "<tr class='tab_bg_2'><td>".__("Budget already used").": </td>";
-         echo "<td>";
-         echo Html::formatNumber($total)."</td>";
-         echo "</tr>";
-         echo "</table></div>";
-      } else {
-         echo "<table class='tab_cadre_fixe'>";
-         echo "<tr><td class='center'>".__("No item to display")."</td></tr>";
-         echo "</table>";
+         $prices = $item->getAllPrices($id);
+         $tax = new PluginOrderOrderTax();
+         $tax->getFromDB($data['plugin_order_ordertaxes_id']);
+         $postage = $item->getPricesATI($data['port_price'], $tax->getRate());
+         if (!$order->isCanceled()) {
+            $total += $prices['priceHT'] ?? 0;
+         }
+         $rows[] = [
+            $order->getLink(),
+            PluginOrderLineTable::escape(Dropdown::getDropdownName(PluginOrderOrderState::getTable(), $order->getState())),
+            PluginOrderLineTable::escape(Dropdown::getDropdownName('glpi_entities', $order->getEntityID())),
+            Html::formatNumber($prices['priceHT'] ?? 0), Html::formatNumber(($prices['priceTTC'] ?? 0) + $postage),
+            $order->can($id, UPDATE)
+               ? Html::getSimpleForm(self::getFormURL(), 'unlink_order', __('Unlink', 'order'), ['id' => $id]) : '',
+         ];
       }
+      echo "<h2 class='h5'>".__('Budget already used', 'order')." &middot; ".Html::formatNumber($total)."</h2>";
+      renderTwigTemplate('table.twig', [
+         'fields' => [__('Name'), __('Order status', 'order'), __('Entity'), __('Price tax free', 'order'),
+                      __('Price ATI', 'order'), __('Action')],
+         'values' => $rows, 'itemtype' => 'orderBudget', 'pageSize' => (int)($_SESSION['glpilist_limit'] ?? 15),
+      ]);
    }
 
 
@@ -1831,14 +1636,14 @@ class PluginOrderOrder extends CommonDBTM {
       $order_items = getAllDataFromTable(PluginOrderOrder_Item::getTable(),
                                           ['plugin_order_orders_id' => $ID]);
       foreach ($order_items as $item) {
-         if ($item['plugin_order_billstates_id'] == PluginOrderBillState::NOTPAID) {
+         if ($item['plugin_order_billstates_id'] != PluginOrderBillState::PAID) {
             $all_paid = false;
          }
       }
 
       $order = new self();
       $order->getFromDB($ID);
-      if ($all_paid) {
+      if ($order_items && $all_paid) {
          $state = PluginOrderBillState::PAID;
       } else {
          $state = PluginOrderBillState::NOTPAID;
@@ -2078,7 +1883,7 @@ class PluginOrderOrder extends CommonDBTM {
    static function showMassiveActionsSubForm(MassiveAction $ma) {
       switch ($ma->getAction()) {
          case 'transfert':
-            Entity::dropdown();
+            Dropdown::show(Entity::class);
             echo "&nbsp;".
                   Html::submit(_x('button', 'Post'), ['name' => 'massiveaction']);
             return true;

@@ -32,44 +32,7 @@ include_once ("../../../inc/includes.php");
 
 Session::checkCentralAccess();
 
-// Make a select box for references
-if (isset($_POST["itemtype"])) {
-   $entity_restrict = getEntitiesRestrictRequest("AND", 'r', '', $_POST['entities_id'], 1);
-   $query = "SELECT s.`plugin_order_references_id` as id, s.`price_taxfree`, s.`reference_code`, r.`name`
-             FROM `glpi_plugin_order_references_suppliers` s
-             LEFT JOIN `glpi_plugin_order_references` r
-             ON (s.`plugin_order_references_id` = r.`id`
-               AND  r.`is_active` = 1
-               AND  r.`is_deleted` = 0)
-             WHERE s.`suppliers_id` = '{$_POST['suppliers_id']}'
-             AND r.`itemtype` = '{$_POST['itemtype']}'
-             $entity_restrict
-             ORDER BY s.`reference_code`";
-   $result = $DB->query($query);
-   $number = $DB->numrows($result);
-   $values = [0 => Dropdown::EMPTY_VALUE];
-   if ($number) {
-      while ($data = $DB->fetchAssoc($result)) {
-         $values[$data['id']] = $data['name']." - ".$data['reference_code'];
-      }
-   }
-   Dropdown::showFromArray($_POST['fieldname'], $values,
-                           ['rand'  => $_POST['rand'], 'width' => '100%']);
-   Ajax::updateItemOnSelectEvent('dropdown_plugin_order_references_id' . $_POST['rand'],
-                                 'show_priceht',
-                                 '../ajax/dropdownReference.php',
-                                 [
-                                    'reference_id' => '__VALUE__',
-                                    'suppliers_id' => $_POST['suppliers_id'],
-                                 ]);
-
-} else if (isset($_POST['reference_id'])) {
-   // Get price
-   $query = "SELECT `price_taxfree`
-             FROM `glpi_plugin_order_references_suppliers`
-             WHERE `plugin_order_references_id` = '{$_POST['reference_id']}' AND suppliers_id = '{$_POST['suppliers_id']}'";
-   $result = $DB->query($query);
-   $price = $DB->result($result, 0, 'price_taxfree');
-   $price = Html::formatNumber($price, true);
-   echo "<input value='$price' type='number' step='".PLUGIN_ORDER_NUMBER_STEP."' name='price' class='decimal' min='0' />";
-}
+header('Content-Type: application/json; charset=UTF-8');
+$order = new PluginOrderOrder();
+$order->check((int)($_POST['orders_id'] ?? 0), UPDATE);
+echo json_encode(array_values(PluginOrderOrder_Item::catalog($order, $_POST['itemtype'] ?? '')));

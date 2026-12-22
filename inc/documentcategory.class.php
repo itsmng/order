@@ -75,30 +75,20 @@ class PluginOrderDocumentCategory extends CommonDBTM {
          $documentCategory->getEmpty();
       }
 
-      echo "<form name='form' method='post' action='".
-      Toolbox::getItemTypeFormURL($documentCategory->getType())."'>";
-
-      echo "<div align='center'><table class='tab_cadre_fixe'>";
-      echo "<tr><th colspan='2'>".__('Document category prefix', 'order')."</th></tr>";
-
-      echo "<tr class='tab_bg_1'>";
-      // Dropdown group
-      echo "<td>";
-      echo __('Document category prefix', 'order');
-      echo "</td>";
-      echo "<td>";
-      echo "<input type='text' name='documentcategories_prefix' value='".$documentCategory->fields['documentcategories_prefix']."'>";
-      echo "</td>";
-      echo "</tr>";
-
-      echo "<tr>";
-      echo "<td class='tab_bg_2 center' colspan='6'>";
-      echo "<input type='submit' name='update' class='submit' value='"._sx('button', 'Save')."' >";
-      echo Html::hidden('documentcategories_id', ['value' => $item->getID()]);
-      echo "</td>";
-      echo "</tr>";
-      echo "</table></div>";
-      Html::closeForm();
+      renderTwigForm([
+         'action' => self::getFormURL(),
+         'buttons' => [['name' => 'update', 'class' => 'btn btn-secondary', 'value' => _x('button', 'Save')]],
+         'content' => [self::getTypeName() => [
+            'visible' => true,
+            'inputs' => [
+               ['type' => 'hidden', 'name' => 'documentcategories_id', 'value' => $item->getID()],
+               __('Document category prefix', 'order') => [
+                  'type' => 'text', 'name' => 'documentcategories_prefix',
+                  'value' => $documentCategory->fields['documentcategories_prefix'],
+               ],
+            ],
+         ]],
+      ]);
    }
 
 
