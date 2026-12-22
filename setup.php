@@ -62,7 +62,9 @@ if (!defined('PLUGIN_ORDER_NUMBER_STEP')) {
 if (!defined('PCLZIP_TEMPORARY_DIR')) {
    define('PCLZIP_TEMPORARY_DIR', GLPI_DOC_DIR . '/_tmp/pclzip');
 }
-include_once PLUGIN_ORDER_DIR . "/vendor/autoload.php";
+if (PHP_VERSION_ID >= 80100 && is_readable(__DIR__ . '/vendor/autoload.php')) {
+   require_once __DIR__ . '/vendor/autoload.php';
+}
 
 
 /**
@@ -80,7 +82,7 @@ function plugin_version_order() : array {
       'license'        => 'GPLv2+',
       'requirements'   => [
          'php'    => [
-            'min' => '8.0'
+            'min' => '8.1'
          ]
       ]
    ];
