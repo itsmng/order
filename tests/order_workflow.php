@@ -20,6 +20,61 @@ function fixtureRow(string $type, array $fields): int {
    return $DB->insertId();
 }
 
+function checkTemplateNumbers(): void {
+   global $CFG_GLPI;
+
+   $template = new PluginOrderOrder();
+   $id = $template->add(Toolbox::sanitize([
+      'is_template' => 1, 'template_name' => 'Numbered orders', 'name' => 'Order',
+      'num_order' => '<C#####>', 'entities_id' => 0,
+   ]));
+   checkOrderResult($id && $template->getFromDB($id), 'Cannot create order template');
+   $mask = $template->fields['num_order'];
+   checkOrderResult($mask === '&lt;C#####&gt;', 'Saving a template must preserve its mask');
+
+   ob_start();
+   (new PluginOrderOrder())->showForm($id, ['withtemplate' => 2]);
+   $html = ob_get_clean();
+   $dom = new DOMDocument();
+   $dom->loadHTML($html, LIBXML_NOERROR | LIBXML_NOWARNING | LIBXML_NONET);
+   $post = [];
+   foreach ($dom->getElementsByTagName('input') as $node) {
+      if ($node->getAttribute('type') === 'hidden' || $node->getAttribute('name') === 'num_order') {
+         $post[$node->getAttribute('name')] = $node->getAttribute('value');
+      }
+   }
+   checkOrderResult(($post['num_order'] ?? '') === 'C00001', 'Expected the next order number in the form');
+   $post = Toolbox::sanitize($post);
+   $checkNumber = static function ($orderId, string $expected): void {
+      $order = new PluginOrderOrder();
+      checkOrderResult($orderId && $order->getFromDB($orderId) && !$order->isTemplate()
+         && $order->fields['num_order'] === $expected, "Expected order number $expected");
+   };
+
+   // Two users opened the same template before either order was saved.
+   $checkNumber((new PluginOrderOrder())->add($post), 'C00001');
+   $checkNumber((new PluginOrderOrder())->add($post), 'C00002');
+   $checkNumber((new PluginOrderOrder())->add(['num_order' => 'MANUAL'] + $post), 'MANUAL');
+   $checkNumber($template->clone(), 'C00003');
+   $checkNumber((new PluginOrderOrder())->add(['id' => $id, 'num_order' => $mask]), 'C00004');
+   checkOrderResult($template->getFromDB($id) && $template->fields['num_order'] === $mask,
+      'The original template mask changed');
+
+   $byEntity = $CFG_GLPI['use_autoname_by_entity'];
+   $CFG_GLPI['use_autoname_by_entity'] = 1;
+   $entity = (new Entity())->add(['name' => 'Order numbering', 'entities_id' => 0]);
+   checkOrderResult($entity > 0, 'Cannot create entity for order numbering');
+   $checkNumber($template->clone(['entities_id' => $entity]), 'C00001');
+   $CFG_GLPI['use_autoname_by_entity'] = 0;
+   $checkNumber($template->clone(['entities_id' => $entity]), 'C00005');
+   $CFG_GLPI['use_autoname_by_entity'] = $byEntity;
+
+   $literal = fixtureRow(PluginOrderOrder::class, ['is_template' => 1, 'num_order' => 'LITERAL']);
+   $checkNumber((new PluginOrderOrder())->add(['id' => $literal]), 'LITERAL');
+   $ordinary = fixtureRow(PluginOrderOrder::class, ['num_order' => $mask]);
+   $checkNumber((new PluginOrderOrder())->add(['id' => $ordinary]), $mask);
+}
+
 // Exercise the core's selection, specialization and processing stages. Only forward
 // the hidden fields supplied by the dialog, just as a form submission would.
 function orderAction(int $parentId, string $handler, string $action, array $ids, array $values,
@@ -60,6 +115,7 @@ $CFG_GLPI['use_notifications'] = false;
 
 $DB->beginTransaction();
 try {
+   checkTemplateNumbers();
    $config = PluginOrderConfig::getConfig();
    $config->fields['generate_assets'] = PluginOrderConfig::CONFIG_ASK;
    $order = new PluginOrderOrder();

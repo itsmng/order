@@ -653,6 +653,31 @@ class PluginOrderOrder extends CommonDBTM {
    }
 
 
+   private function templateOrderNumber(int $entityId): string {
+      $mask = $this->fields['num_order'] ?? '';
+      // The core's \g modifier queries asset tables, which have no num_order column.
+      if (str_contains($mask, '\g')) {
+         return $mask;
+      }
+      return autoName($mask, 'num_order', true, $this->getType(), $entityId);
+   }
+
+
+   public function clone(array $override_input = [], bool $history = true) {
+      $number = $override_input['num_order'] ?? null;
+      $preview = $override_input['_num_order_preview'] ?? null;
+      unset($override_input['_num_order_preview']);
+
+      // Another order may have used the preview since the form was opened.
+      if ($this->isTemplate()
+          && ($number === null || $number === $preview || $number === $this->fields['num_order'])) {
+         $next = $this->templateOrderNumber($override_input['entities_id'] ?? $this->getEntityID());
+         $override_input['num_order'] = Toolbox::addslashes_deep($next);
+      }
+      return parent::clone($override_input, $history);
+   }
+
+
    public function prepareInputForAdd($input) {
       if (isset($input['is_template'])
           && $input['is_template'] == 1) {
@@ -806,6 +831,10 @@ class PluginOrderOrder extends CommonDBTM {
       $template = (int)($options['withtemplate'] ?? 0);
       $creating = $this->isNewID($ID) || $template === 2;
       $canedit = $creating ? self::canCreate() : ($this->canUpdateOrder() && $this->can($ID, UPDATE) && !$this->isDeleted());
+      $number = $this->fields['num_order'] ?? '';
+      if ($template === 2 && $this->isTemplate()) {
+         $number = $this->templateOrderNumber($this->getEntityID());
+      }
 
       if ($template) {
          $this->fields['order_date'] = null;
@@ -858,11 +887,16 @@ class PluginOrderOrder extends CommonDBTM {
                    __('Order number', 'order') => $canedit ? [
                       'type'  => 'text',
                       'name'  => 'num_order',
-                      'value' => $this->fields['num_order'],
+                      'value' => $number,
                       'required' => true,
                    ] : [
                       'content' => $this->fields['num_order'],
                    ],
+                   $number !== ($this->fields['num_order'] ?? '') ? [
+                      'type' => 'hidden',
+                      'name' => '_num_order_preview',
+                      'value' => $number,
+                   ] : [],
                    __('Date of order', 'order') => $canedit ? [
                       'type'  => 'date',
                       'name'  => 'order_date',
